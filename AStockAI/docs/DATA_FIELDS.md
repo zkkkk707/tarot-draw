@@ -41,7 +41,7 @@
 | `files.<key>.version` | 该文件的版本号，每次成功重写 +1 |
 | `files.<key>.generated_at` | 文件生成时间 |
 | `files.<key>.data_time` | 文件所含数据的时间（多个来源时取最旧的一个） |
-| `files.<key>.expires_at` | 有效期：交易时段内行情 = 数据时间 + 180 秒；非交易时段 = 下一次行情会变化的时刻 |
+| `files.<key>.expires_at` | 有效期：交易时段内行情 = 数据时间 + 300 秒；非交易时段 = 下一次行情会变化的时刻 |
 | `files.<key>.freshness` | 写清单那一刻的判断：`fresh` / `expired` / `unknown`。程序停止后不会再更新 |
 | `files.<key>.data_status` / `time_basis` / `source` | 见上 |
 | `files.<key>.rows` / `size_bytes` / `sha256` | 行数、字节数、SHA-256 校验值（与文件内容逐字节对应） |
@@ -50,7 +50,9 @@
 
 ## work_data/stocks_latest.csv（最新全A快照）
 
-`code, name, exchange(SH/SZ/BJ), price, pct_change, change, volume_lots, amount_yuan, amplitude_pct, high, low, open, prev_close, volume_ratio(数据源盘中量比), turnover_rate, pe_dynamic, pb, total_mv_yuan, float_mv_yuan, validation_flags, fetched_at, quote_time(空=数据源未提供), time_basis, data_status, source`
+`code, name, exchange(SH/SZ/BJ), price, pct_change, change, volume_lots, amount_yuan, amplitude_pct, high, low, open, prev_close, volume_ratio(盘中量比), turnover_rate, pe_dynamic, pb, total_mv_yuan, float_mv_yuan, validation_flags, volume_ratio_basis(source=数据源原值 / derived_from_vol_ma5=按定义派生 / 空), quote_clock(新浪逐只股票行情时刻，无日期), fetched_at, quote_time(快照行情时间，空=无法确定), time_basis, data_status, source`
+
+新浪源不提供的字段（amplitude_pct、turnover_rate、pe_dynamic、pb、total_mv_yuan、float_mv_yuan）保持为空。新浪停牌股最新价可能为 0，会带 `price_non_positive` 标记。
 
 `validation_flags`：`price_missing`（停牌或无成交）、`price_non_positive`、`high_lt_low`、`price_above_high`、`price_below_low`、`pct_change_extreme`（|涨跌幅|>35%，新股首日可能出现）、`negative_volume`、`negative_amount`。标记只用于提示，原始数值不做任何修改。
 
@@ -83,7 +85,7 @@
 | `catalyst_score` / `catalyst_max` / `catalyst_status` | V1.0 恒为 空 / 0 / `missing:no_reliable_news_or_fundamental_source` |
 | `missing_components` | 缺失原因，如 `sector:no_board_membership_or_board_data`、`volume_price:no_indicator_history`、`market:no_breadth`、`catalyst:no_reliable_source`、`risk_reward:no_overhead_reference_above_high20` |
 | `reason_codes` | 满足的条件代码：`ABOVE_MA20`、`MA_BULL_ALIGN`、`VOL_RATIO_IN_RANGE`、`BREAKOUT_VOLUME_LAST_CLOSE`、`PULLBACK_LOW_VOLUME_LAST_CLOSE`、`PRICE_ABOVE_HIGH20_WITH_VOLUME`、`MACD_HIST_POSITIVE`、`RSI_IN_RANGE`、`BOARD_TOP_QUARTILE`、`BOARD_BREADTH_STRONG`、`MARKET_BREADTH_POSITIVE`、`INDEX_ABOVE_MA20_MAJORITY`、`RR_FAVORABLE`、`LOW_VOLATILITY`、`AT_OR_BELOW_LOW20`、`AT_OR_ABOVE_HIGH20`、`NOT_RANKED:<过滤原因>` |
-| `board_name` | 所属东方财富行业板块 |
+| `board_name` | 所属行业板块（新浪源为“新浪行业”分类，东方财富源为东方财富行业分类） |
 | `indicator_trade_date` | 所用指标的交易日（盘中筛选为前一交易日） |
 | `spot_fetched_at` / `spot_data_status` | 所用快照的获取时间与状态 |
 | `model_version` | 评分模型版本 |
@@ -119,7 +121,7 @@
 | `VOLUME_BREAKOUT` | 股票 | 现价 > 上一交易日的 high_20，量比 ≥ 2.0，涨幅 > 0 |
 | `LOW_VOLUME_PULLBACK` | 股票 | MA20 上行，当日下跌，量比 ≤ 0.8，距 MA10 或 MA20 ≤ 1.5% |
 | `SUPPORT_BREAK` | 股票 | 现价 < 上一交易日的 low_20 × 0.995 |
-| `SPIKE_FADE` | 股票 | 最高涨幅 ≥ 5%，且从最高点回落 ≥ 3%（相对昨收） |
+| `SPIKE_FADE` | 股票 | 最高涨幅 ≥ 7%，且从最高点回落 ≥ 4%（相对昨收） |
 | `SECTOR_RESONANCE` | 板块代码 | 板块涨幅 ≥ 2%，上涨家数占比 ≥ 75%，涨幅 ≥ 5% 的成分股 ≥ 3 只 |
 | `BREADTH_DETERIORATION` | `MARKET` | 上涨占比 ≤ 30%，或较当日盘中最高值回落 ≥ 25 个百分点 |
 

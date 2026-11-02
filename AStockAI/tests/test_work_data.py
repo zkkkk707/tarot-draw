@@ -93,7 +93,7 @@ def test_export_writes_files_and_consistent_manifest(settings: Settings, db: Dat
 
     entry = manifest["files"]["stocks_latest"]
     # 交易时段内的快照有效期 = 获取时间 + spot_valid_sec
-    assert entry["expires_at"] == "2026-10-29T10:03:00+08:00"
+    assert entry["expires_at"] == "2026-10-29T10:05:00+08:00"
 
     exporter.export(_ctx(fetched), final=True)
     manifest2 = json.loads((wd / MANIFEST_FILE).read_text(encoding="utf-8"))

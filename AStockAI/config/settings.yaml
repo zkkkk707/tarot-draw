@@ -33,6 +33,7 @@ memory:
 
 datasource:
   provider: "akshare"
+  upstream: "sina"                # 行情网站：sina 新浪（当前使用）/ eastmoney 东方财富（已关闭）
   http_connect_timeout_sec: 5.0
   http_read_timeout_sec: 20.0
   max_retries: 2                  # 每次请求最多额外重试 2 次（总计 3 次）
@@ -41,7 +42,7 @@ datasource:
   circuit_breaker_failures: 5     # 同一数据集连续失败 5 次后熔断
   circuit_breaker_cooldown_sec: 300.0
   spot_min_rows: 3000             # 全A快照少于该行数视为不完整（invalid）
-  stale_after_sec: 180.0          # 交易时段内内容 180 秒完全不变 → stale
+  stale_after_sec: 300.0          # 交易时段内内容 300 秒完全不变 → stale（须大于快照间隔）
   minute_realtime_max_lag_sec: 150.0
   daily_adjust: "qfq"             # qfq 前复权 / hfq 后复权 / "" 不复权
   index_codes: ["000001", "399001", "399006"]   # 上证指数、深证成指、创业板指
@@ -50,11 +51,11 @@ datasource:
 
 schedule:
   tick_sec: 1.0
-  spot_interval_sec: 60.0         # 普通行情（全A快照）更新间隔
+  spot_interval_sec: 120.0        # 普通行情（全A快照）更新间隔
   watchlist_interval_sec: 30.0    # 重点观察股票（分钟K线）更新间隔
   index_interval_sec: 60.0
   industry_interval_sec: 120.0
-  snapshot_store_interval_sec: 300.0   # 全A快照入库间隔（内存中仍每60秒更新）
+  snapshot_store_interval_sec: 300.0   # 全A快照入库间隔（内存中仍按快照间隔更新）
   screening_interval_sec: 900.0        # 盘中筛选间隔
   export_interval_sec: 60.0            # work_data 状态文件与 manifest 刷新间隔
   call_auction_snapshot: true          # 09:25–09:30 采集一次集合竞价结果快照
@@ -113,8 +114,8 @@ anomaly:
   pullback_volume_ratio_max: 0.8
   pullback_ma_tolerance: 0.015
   support_break_buffer: 0.005
-  spike_min_high_pct: 5.0
-  spike_min_fade_pct: 3.0
+  spike_min_high_pct: 7.0         # 冲高回落：最高涨幅 ≥ 7%（相对昨收）
+  spike_min_fade_pct: 4.0         # 且从最高点回落 ≥ 4%（相对昨收）
   sector_min_pct: 2.0
   sector_min_up_ratio: 0.75
   sector_min_strong_members: 3
@@ -150,7 +151,7 @@ export:
   csv_encoding: "utf-8"           # 如需 Excel 直接打开不乱码，可改为 "utf-8-sig"
   alerts_max: 500
   candidates_max: 200
-  spot_valid_sec: 180.0           # 交易时段内行情文件的有效期
+  spot_valid_sec: 300.0           # 交易时段内行情文件的有效期（须大于快照间隔）
   daily_valid_sec: 86400.0
   replace_retries: 5
   replace_retry_wait_sec: 0.2

@@ -208,8 +208,9 @@ class WorkDataExporter:
             return None
         cols = ["code", "name", "exchange", "price", "pct_change", "change", "volume_lots", "amount_yuan",
                 "amplitude_pct", "high", "low", "open", "prev_close", "volume_ratio", "turnover_rate",
-                "pe_dynamic", "pb", "total_mv_yuan", "float_mv_yuan", "validation_flags"]
-        df = res.df.loc[:, cols].copy()
+                "pe_dynamic", "pb", "total_mv_yuan", "float_mv_yuan", "validation_flags",
+                "volume_ratio_basis", "quote_clock"]
+        df = res.df.reindex(columns=cols)  # 数据源未提供的列输出为空
         df["fetched_at"] = to_bj_iso(res.fetched_at)
         df["quote_time"] = to_bj_iso(res.quote_time) if res.quote_time else None
         df["time_basis"] = res.time_basis
@@ -269,7 +270,7 @@ class WorkDataExporter:
             if self.s.watchlist.codes:
                 sub = r.df.loc[r.df["code"].isin(self.s.watchlist.codes),
                                ["code", "name", "price", "pct_change", "high", "low", "prev_close",
-                                "volume_ratio", "turnover_rate", "amount_yuan"]]
+                                "volume_ratio", "turnover_rate", "amount_yuan"]].copy()
                 for rec in sub.to_dict(orient="records"):
                     m = st.watch_minutes.get(rec["code"], {})
                     rec["minute_last_bar_time"] = m.get("last_bar_time")

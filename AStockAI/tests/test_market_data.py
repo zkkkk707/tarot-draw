@@ -173,3 +173,79 @@ def test_trade_calendar_parsing() -> None:
         {"trade_date": [date(2026, 10, 28), date(2026, 10, 29)]}))
     adapter, _ = _adapter(fake)
     assert adapter.fetch_trade_calendar() == [date(2026, 10, 28), date(2026, 10, 29)]
+
+
+# ---------------------------------------------------------------------------
+# 新浪数据源
+# ---------------------------------------------------------------------------
+
+def _raw_sina_spot(n: int = 3) -> pd.DataFrame:
+    """与 AKShare stock_zh_a_spot 字段一致的小样本（仅测试用）。"""
+    return pd.DataFrame({
+        "代码": [f"sh{600000 + i}" for i in range(n)],
+        "名称": [f"测试{i}" for i in range(n)],
+        "最新价": [10.0] * n, "涨跌额": [0.1] * n, "涨跌幅": [1.0] * n,
+        "买入": [9.99] * n, "卖出": [10.0] * n, "昨收": [9.9] * n, "今开": [9.9] * n,
+        "最高": [10.1] * n, "最低": [9.8] * n,
+        "成交量": [123400.0] * n,   # 单位：股
+        "成交额": [1.234e6] * n, "时间戳": ["10:01:03"] * n,
+    })
+
+
+def test_sina_symbols() -> None:
+    from market_data import sina_index_symbol, sina_symbol
+
+    assert sina_symbol("600000") == "sh600000"
+    assert sina_symbol("000001") == "sz000001"
+    assert sina_symbol("830799") == "bj830799"
+    assert sina_index_symbol("000001") == "sh000001"  # 上证指数，不是平安银行
+    assert sina_index_symbol("399006") == "sz399006"
+
+
+def test_normalize_sina_spot_converts_shares_to_lots() -> None:
+    from market_data import normalize_sina_spot
+
+    df, _ = normalize_sina_spot(_raw_sina_spot())
+    assert list(df["code"]) == ["600000", "600001", "600002"]
+    assert df["volume_lots"].iloc[0] == pytest.approx(1234.0)  # 123400 股 = 1234 手
+    assert df["quote_clock"].iloc[0] == "10:01:03"
+    assert df["volume_ratio"].isna().all() and df["turnover_rate"].isna().all()  # 新浪不提供，保持为空
+
+
+def test_normalize_sina_daily_units() -> None:
+    from market_data import normalize_sina_daily
+
+    raw = pd.DataFrame({"date": [date(2026, 10, 30)], "open": [10.0], "high": [10.5], "low": [9.8],
+                        "close": [10.2], "volume": [500000.0], "amount": [5.1e6],
+                        "outstanding_share": [1e8], "turnover": [0.005]})
+    d = normalize_sina_daily(raw, "600000")
+    assert d["volume_lots"].iloc[0] == pytest.approx(5000.0)
+    assert d["turnover_rate"].iloc[0] == pytest.approx(0.5)  # 0.005 → 0.5%
+    assert pd.isna(d["pct_change"].iloc[0])                   # 新浪日K不提供涨跌幅，不自行补算
+
+
+def test_sina_adapter_calls_only_sina_functions() -> None:
+    from market_data import AKShareSinaAdapter
+
+    called: list[str] = []
+
+    class Fake:
+        def __getattr__(self, name: str):  # type: ignore[no-untyped-def]
+            called.append(name)
+            if name == "stock_zh_a_spot":
+                return lambda: _raw_sina_spot(5)
+            raise AttributeError(name)
+
+    cfg = DataSourceConfig(min_request_interval_sec=0.0, retry_backoff_sec=0.0, spot_min_rows=3)
+    clock = _Clock()
+    res = AKShareSinaAdapter(cfg, ak_module=Fake(), sleeper=clock.sleep, clock=clock).fetch_spot()
+    assert called == ["stock_zh_a_spot"]
+    assert res.source.startswith("akshare:stock_zh_a_spot(sina)")
+    assert res.data_status == DataStatus.UNKNOWN_TIME  # 时刻的日期由采集器结合交易日历判定
+
+
+def test_build_adapter_selects_upstream() -> None:
+    from market_data import AKShareSinaAdapter, build_adapter
+
+    assert isinstance(build_adapter(DataSourceConfig(upstream="sina")), AKShareSinaAdapter)
+    assert not isinstance(build_adapter(DataSourceConfig(upstream="eastmoney")), AKShareSinaAdapter)

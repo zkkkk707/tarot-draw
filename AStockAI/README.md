@@ -108,7 +108,7 @@ E:\AStockAI                     ← 建议放置位置（也可放在任意目�
 |---|---|---|
 | 全天 | 交易日历刷新、work_data 状态文件与 manifest 刷新、数据库容量检查 | 1 小时 / 60 秒 / 10 分钟 |
 | 09:25–09:30 | 集合竞价结果快照（一次） | 每日一次 |
-| 09:30–11:30、13:00–15:00 | 全A快照、指数快照、行业板块快照 | 60 / 60 / 120 秒 |
+| 09:30–11:30、13:00–15:00 | 全A快照、指数快照、行业板块快照 | 120 / 60 / 120 秒 |
 | 同上 | 重点观察股票 1 分钟K线（带行情时间戳） | 30 秒 |
 | 同上 | 异动检测（每份新快照一次）、盘中筛选 | 随快照 / 15 分钟 |
 | 15:01 之后 | 收盘快照 + 当日市场统计（长期保存） | 每日一次 |
@@ -126,9 +126,10 @@ E:\AStockAI                     ← 建议放置位置（也可放在任意目�
 - 所有行情数据都来自 AKShare 调用的真实行情源；**不生成、不插值、不填补**任何价格或成交量。数据源缺失的字段写为空（CSV 空单元格 / JSON `null` / SQLite `NULL`）。
 - 每条记录都带 `source`（数据源与具体接口）、`fetched_at`（获取时间）、`time_basis`（时间依据）、`data_status`（数据状态）。
 - `data_status` 取值：`realtime` / `delayed` / `historical` / `unknown_time` / `stale` / `invalid`，含义见 `docs/DATA_FIELDS.md`。
-  - 东方财富全A快照**不提供逐笔行情时间戳**，因此标记为 `unknown_time`，绝不冒充 `realtime`。
+  - 当前数据源为**新浪**（`datasource.upstream: "sina"`，东方财富已关闭；改回 `"eastmoney"` 即可切换）。新浪快照带逐只股票的行情时刻（无日期），交易日 09:15 之后用它判定 `realtime` / `delayed`；无法确定日期时标记为 `unknown_time`，绝不冒充 `realtime`。
+  - 新浪不提供量比、换手率、板块涨跌家数：量比按定义用前5日均量派生（`volume_ratio_basis = derived_from_vol_ma5`），板块涨跌家数用成分股统计；市盈率、市净率、市值保持为空。
   - 自选股分钟K线带K线时间，可以判断 `realtime` 或 `delayed`，并用于交叉核对快照价格（`spot_crosscheck`）。
-  - 交易时段内快照内容 180 秒完全不变 → `stale`；行数不足等校验失败 → `invalid`（不入库、不替换旧数据）。
+  - 交易时段内快照内容 300 秒完全不变 → `stale`；行数不足等校验失败 → `invalid`（不入库、不替换旧数据）。
 - 网络异常、接口变化、限流：有限次重试（默认最多 3 次尝试）→ 失败记录到 `collection_runs` 表与 `market_status.json`；连续失败触发熔断冷却。**旧数据保留原获取时间，不会被当作新数据**；导出文件超过有效期后在 manifest 中显示 `expired`。
 - 时间统一存储为带时区的时间戳（库内 UTC），对外文件统一显示北京时间（`+08:00`）。
 
@@ -181,7 +182,7 @@ E:\AStockAI                     ← 建议放置位置（也可放在任意目�
   - 不删当天的数据、不删正在写入的日志，也不删每日统计、清理记录、交易日历、股票列表这几张很小的长期表（合计通常只有几百 KB）。
   - 如果可删的历史数据已经全部删完仍然超标（比如 `.venv` 本身就很大），保持暂停写入，并在日志和 `market_status.json` 中报警。
   - 每次超量处理都记录在 `cleanup_runs` 表，最近一次结果见 `market_status.json` 的 `storage_budget`。
-- 全A快照在内存中每 60 秒更新，但每 5 分钟才完整入库一次（自选股每次都入库），以控制数据库体积。
+- 全A快照在内存中每 120 秒更新，但每 5 分钟才完整入库一次（自选股每次都入库），以控制数据库体积。
 
 ---
 
@@ -221,7 +222,7 @@ E:\AStockAI                     ← 建议放置位置（也可放在任意目�
 
 1. 所有 Python 模块的实际运行（只做了静态检查与人工逻辑审查）。
 2. 全部单元测试（已编写，未执行）。
-3. AKShare 各接口在你安装的版本中的实际函数名、参数与返回字段（代码对必需字段做了显式校验，不匹配时会报错而不是静默出错）：`stock_zh_a_spot_em`、`stock_zh_index_spot_em`/`stock_zh_index_spot_sina`、`stock_board_industry_name_em`、`stock_board_industry_cons_em`、`stock_zh_a_hist`、`index_zh_a_hist`、`stock_zh_a_hist_min_em`、`tool_trade_date_hist_sina`。
+3. AKShare 各接口在你安装的版本中的实际返回数据（函数名、参数、字段名已对照 AKShare 最新源码与文档核实，但未实际调用）。当前使用的新浪接口：`stock_zh_a_spot`、`stock_zh_index_spot_sina`、`stock_sector_spot`、`stock_sector_detail`、`stock_zh_a_daily`、`stock_zh_index_daily`、`stock_zh_a_minute`、`tool_trade_date_hist_sina`。
 4. Windows Job Object / 硬性工作集上限在你电脑上的实际生效情况（ctypes 结构体按 Windows SDK 定义编写，未在 Windows 上运行）。
 5. 实际内存占用（预计稳定在数百 MB，但未测量；依赖 pandas/akshare 版本）。
 6. `start.bat` / `stop.bat` 在中文路径、不同控制台代码页下的表现。

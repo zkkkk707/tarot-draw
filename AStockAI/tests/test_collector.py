@@ -62,7 +62,7 @@ def test_collect_spot_marks_stale_when_unchanged_in_session(settings: Settings, 
     t0 = bj(2026, 10, 29, 10, 0).astimezone(UTC)
     raw = make_raw_spot(5)
     adapter.spot_queue = [make_spot_result(raw, fetched_at=t0),
-                          make_spot_result(raw, fetched_at=t0 + timedelta(seconds=200))]
+                          make_spot_result(raw, fetched_at=t0 + timedelta(seconds=400))]
     col, state = _collector(settings, db, adapter)
     ctx = _ctx(bj(2026, 10, 29, 10, 0), SessionPhase.MORNING)
     first = col.collect_spot(ctx)
@@ -173,3 +173,73 @@ def test_breadth_counts_ignore_missing_values() -> None:
     df = pd.DataFrame({"code": [], "name": [], "price": [], "pct_change": [], "volume_lots": [],
                        "prev_close": [], "amount_yuan": []})
     assert compute_breadth(df)["advance_ratio"] is None
+
+
+def test_elapsed_trading_minutes() -> None:
+    from datetime import time as t
+
+    from collector import elapsed_trading_minutes
+
+    assert elapsed_trading_minutes(t(9, 20)) is None
+    assert elapsed_trading_minutes(t(10, 0)) == pytest.approx(30.0)
+    assert elapsed_trading_minutes(t(12, 0)) == pytest.approx(120.0)
+    assert elapsed_trading_minutes(t(14, 0)) == pytest.approx(180.0)
+    assert elapsed_trading_minutes(t(15, 30)) == pytest.approx(240.0)
+
+
+def test_derive_volume_ratio_only_fills_missing() -> None:
+    from collector import derive_volume_ratio
+
+    spot, _ = normalize_spot(make_raw_spot(2))
+    spot.loc[0, "volume_ratio"] = np.nan
+    spot.loc[0, "volume_lots"] = 3000.0
+    ind = pd.DataFrame({"code": list(spot["code"]), "vol_ma5": [24000.0, 24000.0]})
+    out = derive_volume_ratio(spot, ind, bj(2026, 10, 29, 10, 0))  # 已交易 30 分钟
+    # (3000 / 30) / (24000 / 240) = 1.0
+    assert out.loc[0, "volume_ratio"] == pytest.approx(1.0)
+    assert out.loc[0, "volume_ratio_basis"] == "derived_from_vol_ma5"
+    assert out.loc[1, "volume_ratio"] == pytest.approx(1.5)  # 数据源原值保持不变
+    assert out.loc[1, "volume_ratio_basis"] == "source"
+
+
+def test_derive_volume_ratio_stays_empty_without_history() -> None:
+    from collector import derive_volume_ratio
+
+    spot, _ = normalize_spot(make_raw_spot(1))
+    spot["volume_ratio"] = np.nan
+    out = derive_volume_ratio(spot, pd.DataFrame(), bj(2026, 10, 29, 10, 0))
+    assert out["volume_ratio"].isna().all()
+
+
+def test_derive_board_counts() -> None:
+    from collector import derive_board_counts
+
+    spot, _ = normalize_spot(make_raw_spot(4))  # 涨跌幅 -2, -1, 0, 1
+    boards = pd.DataFrame({"board_code": ["new_a", "new_b"], "board_name": ["甲", "乙"],
+                           "pct_change": [1.0, 2.0], "up_count": [np.nan, np.nan],
+                           "down_count": [np.nan, np.nan]})
+    members = pd.DataFrame({"code": list(spot["code"]), "board_code": ["new_a"] * 4})
+    out = derive_board_counts(boards, members, spot)
+    a = out.loc[out["board_code"] == "new_a"].iloc[0]
+    assert a["up_count"] == 1 and a["down_count"] == 2
+    assert pd.isna(out.loc[out["board_code"] == "new_b", "up_count"].iloc[0])  # 无成分数据 → 保持为空
+
+
+def test_quote_clock_sets_realtime_status(settings: Settings, db: Database) -> None:
+    from market_data import normalize_sina_spot
+    from test_market_data import _raw_sina_spot
+
+    df, _ = normalize_sina_spot(_raw_sina_spot(4))
+    df.loc[3, "quote_clock"] = "15:00:03"  # 昨日停牌股的时刻，晚于获取时刻，应被排除
+    fetched = bj(2026, 10, 29, 10, 2).astimezone(UTC)
+    from market_data import FetchResult, TimeBasis
+    res = FetchResult("spot", "test", df, fetched, TimeBasis.FETCH_TIME_ONLY, DataStatus.UNKNOWN_TIME)
+    col, _ = _collector(settings, db, FakeAdapter())
+    col._assess_quote_clock(res, _ctx(bj(2026, 10, 29, 10, 2), SessionPhase.MORNING))
+    assert res.quote_time == bj(2026, 10, 29, 10, 1).replace(second=3).astimezone(UTC)
+    assert res.time_basis == TimeBasis.QUOTE_TIME
+    assert res.data_status == DataStatus.REALTIME
+
+    res2 = FetchResult("spot", "test", df, fetched, TimeBasis.FETCH_TIME_ONLY, DataStatus.UNKNOWN_TIME)
+    col._assess_quote_clock(res2, _ctx(bj(2026, 10, 31, 10, 2), SessionPhase.NON_TRADING_DAY))
+    assert res2.quote_time is None and res2.data_status == DataStatus.UNKNOWN_TIME

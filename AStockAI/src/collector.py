@@ -31,6 +31,7 @@ from market_data import (
     DataValidationError,
     FetchResult,
     MarketDataAdapter,
+    TimeBasis,
     classify_bar_freshness,
     is_bse,
     price_limit_pct,
@@ -38,7 +39,7 @@ from market_data import (
 from memory_guard import MemoryGuard, TaskKind
 from scheduler import JobContext, JobResult
 from state import RuntimeState
-from timeutil import BEIJING_TZ, date_str, now_utc, to_bj_iso, to_db_ts
+from timeutil import BEIJING_TZ, UTC, date_str, now_utc, to_bj_iso, to_db_ts
 from trading_calendar import TRADING_PHASES, SessionPhase
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,63 @@ def compute_breadth(df: pd.DataFrame) -> dict[str, Any]:
     }
 
 
+def elapsed_trading_minutes(t: time) -> float | None:
+    """截至时刻 t 已经过的连续竞价分钟数（上午 09:30–11:30、下午 13:00–15:00，合计最多 240）。"""
+    def minutes(a: time, b: time) -> float:
+        return (b.hour * 60 + b.minute + b.second / 60) - (a.hour * 60 + a.minute + a.second / 60)
+
+    if t < time(9, 30):
+        return None
+    if t < time(11, 30):
+        return minutes(time(9, 30), t)
+    if t < time(13, 0):
+        return 120.0
+    if t < time(15, 0):
+        return 120.0 + minutes(time(13, 0), t)
+    return 240.0
+
+
+def derive_volume_ratio(spot: pd.DataFrame, indicators: pd.DataFrame, at_bj: datetime) -> pd.DataFrame:
+    """为数据源未提供量比的股票按定义派生量比，并在 volume_ratio_basis 中标注来源。
+
+    量比 = (当日累计成交量 ÷ 已交易分钟数) ÷ (前5个交易日日均成交量 ÷ 240)
+    前5日均量取指标表中“今天之前最近一个交易日”的 vol_ma5（即该日及之前共5个交易日）。
+    缺少任一输入时保持为空。
+    """
+    out = spot.copy()
+    has_source = out["volume_ratio"].notna()
+    out["volume_ratio_basis"] = np.where(has_source, "source", None)
+    elapsed = elapsed_trading_minutes(at_bj.astimezone(BEIJING_TZ).time())
+    if elapsed is None or elapsed <= 0 or indicators.empty or "vol_ma5" not in indicators.columns:
+        return out
+    vm = indicators.drop_duplicates("code").set_index("code")["vol_ma5"]
+    base = out["code"].map(vm).astype(float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        derived = (out["volume_lots"].astype(float) / elapsed) / (base / 240.0)
+    derived = derived.where((base > 0) & np.isfinite(derived))
+    fill = ~has_source & derived.notna()
+    out.loc[fill, "volume_ratio"] = derived[fill].round(4)
+    out.loc[fill, "volume_ratio_basis"] = "derived_from_vol_ma5"
+    return out
+
+
+def derive_board_counts(boards: pd.DataFrame, members: pd.DataFrame, spot: pd.DataFrame) -> pd.DataFrame:
+    """数据源未提供板块上涨/下跌家数时，用板块成分 + 全A快照统计（停牌、无价格的股票不计入）。"""
+    out = boards.copy()
+    if members.empty or spot.empty:
+        return out
+    traded = spot.loc[spot["price"].notna() & (spot["price"] > 0) & (spot["volume_lots"].fillna(0) > 0),
+                      ["code", "pct_change"]]
+    joined = members.loc[:, ["code", "board_code"]].drop_duplicates(["code", "board_code"]).merge(traded, on="code")
+    up = joined.loc[joined["pct_change"] > 0].groupby("board_code").size()
+    down = joined.loc[joined["pct_change"] < 0].groupby("board_code").size()
+    covered = set(joined["board_code"])
+    need = out["up_count"].isna() & out["down_count"].isna() & out["board_code"].isin(covered)
+    out.loc[need, "up_count"] = out.loc[need, "board_code"].map(up).fillna(0)
+    out.loc[need, "down_count"] = out.loc[need, "board_code"].map(down).fillna(0)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 采集器
 # ---------------------------------------------------------------------------
@@ -192,7 +250,9 @@ class MarketCollector:
             self._fail("spot", started, exc, res.source)
             raise exc
 
+        self._assess_quote_clock(res, ctx)
         self._assess_spot_freshness(res, ctx)
+        self._fill_volume_ratio(res, ctx)
         self._crosscheck_with_minutes(res)
 
         mono = self._clock()
@@ -242,6 +302,49 @@ class MarketCollector:
                                               "full_store": full, "warnings": res.warnings},
                                              ensure_ascii=False))
         return res
+
+    def _assess_quote_clock(self, res: FetchResult, ctx: JobContext) -> None:
+        """新浪快照带逐只股票的行情时刻（无日期）。仅在能确定日期为“今天”时，用它确定快照行情时间。
+
+        - 只在交易日 09:15 之后使用（09:15 之前看到的时刻属于上一交易日）；
+        - 晚于获取时刻的行情时刻属于上一交易日（如停牌股），予以排除；
+        - 取剩余时刻中最晚的一个作为快照行情时间，交易时段内据此判定 realtime / delayed。
+        """
+        df = res.df
+        if "quote_clock" not in df.columns or not df["quote_clock"].notna().any():
+            return
+        if ctx.phase in (SessionPhase.NON_TRADING_DAY, SessionPhase.UNKNOWN_DAY, SessionPhase.PRE_OPEN):
+            return
+        fetched_bj = res.fetched_at.astimezone(BEIJING_TZ)
+        if fetched_bj.date() != ctx.today:
+            return
+        clocks = pd.to_datetime(df["quote_clock"].dropna().astype(str), format="%H:%M:%S", errors="coerce").dropna()
+        if clocks.empty:
+            return
+        limit = (fetched_bj + timedelta(seconds=60)).time()
+        valid = [c.time() for c in clocks if c.time() <= limit]
+        if not valid:
+            return
+        quote_bj = datetime.combine(ctx.today, max(valid), tzinfo=BEIJING_TZ)
+        res.quote_time = quote_bj.astimezone(UTC)
+        res.time_basis = TimeBasis.QUOTE_TIME
+        res.data_status = classify_bar_freshness(res.quote_time, res.fetched_at, ctx.phase in TRADING_PHASES,
+                                                 self.s.datasource.minute_realtime_max_lag_sec)
+
+    def _fill_volume_ratio(self, res: FetchResult, ctx: JobContext) -> None:
+        """数据源没有量比时（新浪），按定义派生；只使用今天之前已收盘的日均量。"""
+        if res.df["volume_ratio"].notna().all():
+            res.df["volume_ratio_basis"] = "source"
+            return
+        from screener import load_indicators_cached
+
+        try:
+            indicators = load_indicators_cached(self.db, self.state, (ctx.today - timedelta(days=1)).isoformat())
+        except Exception:
+            logger.exception("读取前5日均量失败，量比保持为空")
+            indicators = pd.DataFrame()
+        at = res.quote_time or res.fetched_at
+        res.df = derive_volume_ratio(res.df, indicators, at)
 
     def _assess_spot_freshness(self, res: FetchResult, ctx: JobContext) -> None:
         sig = spot_signature(res.df)
@@ -323,6 +426,14 @@ class MarketCollector:
             exc = DataValidationError("industry_boards", f"行业板块数据异常: {res.warnings}")
             self._fail("industry_boards", started, exc, res.source)
             raise exc
+        if res.df["up_count"].isna().all() and res.df["down_count"].isna().all():
+            from screener import load_members_cached
+
+            spot = self.state.latest_spot
+            members = load_members_cached(self.db, self.state)
+            if spot is not None and not members.empty:
+                res.df = derive_board_counts(res.df, members, spot.df)
+                res.warnings.append("up_down_counts_derived_from_members_and_latest_spot")
         out = self._with_meta(res.df, res, "board")
         self._safe_store("行业板块", lambda: self.db.insert_df("industry_snapshots", out, BOARD_DB_COLUMNS))
         self.state.latest_boards = res

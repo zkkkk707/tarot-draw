@@ -69,6 +69,8 @@ class MemoryConfig:
 @dataclass
 class DataSourceConfig:
     provider: str = "akshare"
+    # AKShare 底层行情网站：sina（新浪，默认）或 eastmoney（东方财富）
+    upstream: str = "sina"
     http_connect_timeout_sec: float = 5.0
     http_read_timeout_sec: float = 20.0
     max_retries: int = 2  # 不含首次请求；总尝试次数 = 1 + max_retries
@@ -78,7 +80,7 @@ class DataSourceConfig:
     circuit_breaker_cooldown_sec: float = 300.0
     spot_min_rows: int = 3000  # 全A快照行数低于此值视为不完整
     # 连续交易时段内快照内容完全不变超过该秒数，判定为疑似过期（stale）
-    stale_after_sec: float = 180.0
+    stale_after_sec: float = 300.0
     # 分钟K线最新一根距获取时间不超过该秒数视为 realtime，否则 delayed
     minute_realtime_max_lag_sec: float = 150.0
     daily_adjust: str = "qfq"  # qfq 前复权 / hfq 后复权 / "" 不复权
@@ -91,7 +93,7 @@ class DataSourceConfig:
 @dataclass
 class ScheduleConfig:
     tick_sec: float = 1.0
-    spot_interval_sec: float = 60.0
+    spot_interval_sec: float = 120.0
     watchlist_interval_sec: float = 30.0
     index_interval_sec: float = 60.0
     industry_interval_sec: float = 120.0
@@ -168,8 +170,8 @@ class AnomalyConfig:
     pullback_volume_ratio_max: float = 0.8
     pullback_ma_tolerance: float = 0.015
     support_break_buffer: float = 0.005
-    spike_min_high_pct: float = 5.0
-    spike_min_fade_pct: float = 3.0
+    spike_min_high_pct: float = 7.0
+    spike_min_fade_pct: float = 4.0
     sector_min_pct: float = 2.0
     sector_min_up_ratio: float = 0.75
     sector_min_strong_members: int = 3
@@ -214,7 +216,7 @@ class ExportConfig:
     alerts_max: int = 500
     candidates_max: int = 200
     # 文件在生成后多少秒内被视为新鲜，写入 manifest 的 expires_at
-    spot_valid_sec: float = 180.0
+    spot_valid_sec: float = 300.0
     daily_valid_sec: float = 86400.0
     replace_retries: int = 5
     replace_retry_wait_sec: float = 0.2
@@ -374,6 +376,8 @@ def validate(settings: Settings) -> None:
     ds = settings.datasource
     if ds.provider != "akshare":
         raise ConfigError("V1.0 仅实现 akshare 适配器；如需更换，请在 market_data.py 中新增适配器")
+    if ds.upstream not in ("sina", "eastmoney"):
+        raise ConfigError("datasource.upstream 只能是 sina 或 eastmoney")
     if ds.daily_adjust not in ("qfq", "hfq", ""):
         raise ConfigError("daily_adjust 只能是 qfq / hfq / 空字符串")
     if ds.max_retries < 0 or ds.max_retries > 5:
@@ -387,6 +391,10 @@ def validate(settings: Settings) -> None:
     sc = settings.schedule
     if sc.spot_interval_sec < 30 or sc.watchlist_interval_sec < 15:
         raise ConfigError("采集间隔过短：普通行情不得低于30秒，重点观察不得低于15秒")
+    if ds.stale_after_sec <= sc.spot_interval_sec:
+        raise ConfigError("datasource.stale_after_sec 必须大于 schedule.spot_interval_sec，否则正常数据会被误判为过期")
+    if settings.export.spot_valid_sec <= sc.spot_interval_sec:
+        raise ConfigError("export.spot_valid_sec 必须大于 schedule.spot_interval_sec")
     if sc.daily_update_scope not in ("all", "focus"):
         raise ConfigError("daily_update_scope 只能是 all 或 focus")
     for name in ("post_close_start", "cleanup_start", "cleanup_end"):

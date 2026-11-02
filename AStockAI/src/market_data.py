@@ -17,7 +17,18 @@ AKShare 注意事项
 - 请遵守各数据提供方的使用条款，控制请求频率（见 datasource.min_request_interval_sec）。
 - 东方财富实时快照接口不返回逐笔行情时间戳，因此 time_basis=fetch_time_only，
   data_status=unknown_time（实时性未经行情时间戳验证）。分钟K线带有K线时间，可判定实时/延迟。
-- 成交量单位：东方财富 A 股接口为“手”（1手=100股），本项目字段名统一写作 volume_lots。
+- 成交量单位：本项目统一为“手”（字段 volume_lots）。东方财富接口本身为“手”；新浪接口
+  （全A快照、日K、分钟K）为“股”，在新浪适配器中统一除以 100 换算为“手”。
+
+新浪数据源（datasource.upstream = "sina"）与东方财富的差异
+- 全A快照（stock_zh_a_spot）带逐只股票的行情时刻“时间戳”（无日期），采集器在可确定日期时
+  据此判定 realtime / delayed；不提供量比、换手率、振幅、市盈率、市净率、市值（保持为空）。
+- 量比由采集器按定义派生：(当日累计成交量 ÷ 已交易分钟数) ÷ (前5日均量 ÷ 240)，
+  并在 volume_ratio_basis 字段标注 derived_from_vol_ma5，不冒充数据源原值。
+- 行业板块使用“新浪行业”分类（stock_sector_spot），不提供上涨/下跌家数，
+  由采集器用板块成分 + 全A快照统计（派生）。
+- 日K（stock_zh_a_daily）不提供涨跌幅、振幅（保持为空），换手率由 成交量/流通股本 给出，
+  换算为百分数后存入 turnover_rate。
 """
 
 from __future__ import annotations
@@ -33,7 +44,7 @@ import numpy as np
 import pandas as pd
 
 from config import DataSourceConfig
-from timeutil import BEIJING_TZ, compact_date, now_utc, to_bj_iso
+from timeutil import BEIJING_TZ, UTC, compact_date, now_utc, to_bj_iso
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +196,7 @@ SPOT_COLUMN_MAP = {
     "最低": "low", "今开": "open", "昨收": "prev_close", "量比": "volume_ratio",
     "换手率": "turnover_rate", "市盈率-动态": "pe_dynamic", "市净率": "pb",
     "总市值": "total_mv_yuan", "流通市值": "float_mv_yuan",
+    "时间戳": "quote_clock",  # 新浪快照特有：逐只股票的行情时刻（HH:MM:SS，无日期）
 }
 SPOT_REQUIRED = ("代码", "名称", "最新价", "涨跌幅", "成交量", "成交额")
 SPOT_NUMERIC = ("price", "pct_change", "change", "volume_lots", "amount_yuan", "amplitude_pct",
@@ -620,7 +632,174 @@ class AKShareAdapter(MarketDataAdapter):
         }
 
 
+# ---------------------------------------------------------------------------
+# 新浪数据源
+# ---------------------------------------------------------------------------
+
+def sina_symbol(code: str) -> str:
+    """个股代码 → 新浪格式，如 600000 → sh600000，000001 → sz000001，830799 → bj830799。"""
+    ex = exchange_of(code)
+    if ex == "UNKNOWN":
+        raise ValueError(f"无法识别交易所的代码: {code}")
+    return ex.lower() + code
+
+
+def sina_index_symbol(code: str) -> str:
+    """指数代码 → 新浪格式：上交所指数 000xxx → sh，深交所指数 399xxx → sz。"""
+    if code.startswith("399"):
+        return "sz" + code
+    if code.startswith("000"):
+        return "sh" + code
+    raise ValueError(f"无法识别交易所的指数代码: {code}")
+
+
+def normalize_sina_spot(raw: pd.DataFrame, dataset: str = "spot") -> tuple[pd.DataFrame, list[str]]:
+    """新浪全A快照：字段名与东方财富同名部分直接复用，成交量由“股”换算为“手”。"""
+    df, warnings = normalize_spot(raw, dataset)
+    df["volume_lots"] = df["volume_lots"] / 100.0
+    df["quote_clock"] = df["quote_clock"].where(df["quote_clock"].notna(), None)
+    df["quote_clock"] = df["quote_clock"].map(lambda v: None if v is None else str(v).strip() or None)
+    return df, warnings
+
+
+SINA_DAILY_RENAME = {"date": "日期", "open": "开盘", "close": "收盘", "high": "最高", "low": "最低",
+                     "volume": "成交量", "amount": "成交额", "turnover": "换手率"}
+SINA_MINUTE_RENAME = {"day": "时间", "open": "开盘", "close": "收盘", "high": "最高", "low": "最低",
+                      "volume": "成交量", "amount": "成交额"}
+SINA_INDEX_DAILY_RENAME = {"date": "日期", "open": "开盘", "close": "收盘", "high": "最高", "low": "最低",
+                           "volume": "成交量"}
+SINA_BOARD_RENAME = {"label": "板块代码", "板块": "板块名称", "平均价格": "最新价",
+                     "股票名称": "领涨股票", "个股-涨跌幅": "领涨股票-涨跌幅"}
+
+
+def normalize_sina_daily(raw: pd.DataFrame, code: str, dataset: str = "daily_bars") -> pd.DataFrame:
+    if raw is None or raw.empty:
+        return normalize_daily(raw, code, dataset)
+    _require_columns(raw, ("date", "open", "close", "high", "low", "volume"), dataset)
+    df = normalize_daily(raw.rename(columns=SINA_DAILY_RENAME), code, dataset)
+    df["volume_lots"] = df["volume_lots"] / 100.0          # 股 → 手
+    df["turnover_rate"] = df["turnover_rate"] * 100.0      # 比值 → 百分数
+    return df
+
+
+def normalize_sina_minute(raw: pd.DataFrame, code: str, period: str,
+                          dataset: str = "minute_bars") -> pd.DataFrame:
+    if raw is None or raw.empty:
+        return normalize_minute(raw, code, period, dataset)
+    _require_columns(raw, ("day", "open", "close", "high", "low", "volume"), dataset)
+    df = normalize_minute(raw.rename(columns=SINA_MINUTE_RENAME), code, period, dataset)
+    df["volume_lots"] = df["volume_lots"] / 100.0          # 股 → 手
+    return df
+
+
+def normalize_sina_index_daily(raw: pd.DataFrame, code: str, dataset: str = "index_daily") -> pd.DataFrame:
+    if raw is None or raw.empty:
+        return normalize_index_daily(raw, code, dataset)
+    _require_columns(raw, ("date", "open", "close", "high", "low"), dataset)
+    return normalize_index_daily(raw.rename(columns=SINA_INDEX_DAILY_RENAME), code, dataset)
+
+
+def normalize_sina_boards(raw: pd.DataFrame, dataset: str = "industry_boards") -> pd.DataFrame:
+    _require_columns(raw, ("label", "板块", "涨跌幅"), dataset)
+    return normalize_boards(raw.rename(columns=SINA_BOARD_RENAME), dataset)
+
+
+def normalize_sina_members(raw: pd.DataFrame, board_code: str, board_name: str,
+                           dataset: str = "industry_members") -> pd.DataFrame:
+    if not isinstance(raw, pd.DataFrame):
+        raise DataValidationError(dataset, f"返回类型不是 DataFrame: {type(raw).__name__}")
+    code_col = "code" if "code" in raw.columns else ("symbol" if "symbol" in raw.columns else None)
+    if code_col is None or "name" not in raw.columns:
+        raise DataValidationError(dataset, f"缺少 code/symbol 或 name 字段，实际字段 {list(raw.columns)[:20]}")
+    return normalize_members(raw.rename(columns={code_col: "代码", "name": "名称"}), board_code, board_name, dataset)
+
+
+class AKShareSinaAdapter(AKShareAdapter):
+    """AKShare 新浪接口适配器（不请求东方财富）。"""
+
+    def fetch_spot(self) -> FetchResult:
+        dataset = "spot"
+        raw = self._call(dataset, "stock_zh_a_spot")
+        fetched_at = now_utc()
+        df, warnings = normalize_sina_spot(raw, dataset)
+        if len(df) < self.cfg.spot_min_rows:
+            warnings.append(f"row_count_below_min={len(df)}<{self.cfg.spot_min_rows}")
+            status = DataStatus.INVALID
+        else:
+            status = DataStatus.UNKNOWN_TIME  # 行情时刻的日期需结合交易日历判定，由采集器完成
+        return FetchResult(dataset, self._source("stock_zh_a_spot", "sina"), df, fetched_at,
+                           TimeBasis.FETCH_TIME_ONLY, status, None, warnings)
+
+    def fetch_index_spot(self, codes: list[str]) -> FetchResult:
+        dataset = "index_spot"
+        raw = self._call(dataset, "stock_zh_index_spot_sina")
+        fetched_at = now_utc()
+        df = normalize_index_spot(raw, codes, dataset)
+        warnings: list[str] = []
+        missing = sorted(set(codes) - set(df["code"]))
+        if missing:
+            warnings.append(f"missing_index_codes={','.join(missing)}")
+        status = DataStatus.UNKNOWN_TIME if not df.empty else DataStatus.INVALID
+        return FetchResult(dataset, self._source("stock_zh_index_spot_sina", "sina"), df, fetched_at,
+                           TimeBasis.FETCH_TIME_ONLY, status, None, warnings)
+
+    def fetch_industry_boards(self) -> FetchResult:
+        dataset = "industry_boards"
+        raw = self._call(dataset, "stock_sector_spot", indicator="新浪行业")
+        fetched_at = now_utc()
+        df = normalize_sina_boards(raw, dataset)
+        ok = len(df) >= 20
+        return FetchResult(dataset, self._source("stock_sector_spot", "sina"), df, fetched_at,
+                           TimeBasis.FETCH_TIME_ONLY, DataStatus.UNKNOWN_TIME if ok else DataStatus.INVALID,
+                           None, [] if ok else [f"board_count_low={len(df)}"])
+
+    def fetch_industry_members(self, board_code: str, board_name: str) -> FetchResult:
+        dataset = "industry_members"
+        raw = self._call(dataset, "stock_sector_detail", sector=board_code)
+        fetched_at = now_utc()
+        df = normalize_sina_members(raw, board_code, board_name, dataset)
+        return FetchResult(dataset, self._source("stock_sector_detail", "sina"), df, fetched_at,
+                           TimeBasis.FETCH_TIME_ONLY, DataStatus.HISTORICAL)
+
+    def fetch_daily_bars(self, code: str, start: date, end: date, adjust: str) -> FetchResult:
+        dataset = "daily_bars"
+        raw = self._call(dataset, "stock_zh_a_daily", symbol=sina_symbol(code),
+                         start_date=compact_date(start), end_date=compact_date(end), adjust=adjust)
+        fetched_at = now_utc()
+        df = normalize_sina_daily(raw, code, dataset)
+        return FetchResult(dataset, self._source("stock_zh_a_daily", "sina"), df, fetched_at,
+                           TimeBasis.TRADE_DATE, DataStatus.HISTORICAL)
+
+    def fetch_index_daily(self, code: str, start: date, end: date) -> FetchResult:
+        dataset = "index_daily"
+        raw = self._call(dataset, "stock_zh_index_daily", symbol=sina_index_symbol(code))
+        fetched_at = now_utc()
+        df = normalize_sina_index_daily(raw, code, dataset)
+        if not df.empty:  # 新浪接口返回全部历史，按请求区间截取
+            df = df.loc[(df["trade_date"] >= start.isoformat()) & (df["trade_date"] <= end.isoformat())]
+            df = df.reset_index(drop=True)
+        return FetchResult(dataset, self._source("stock_zh_index_daily", "sina"), df, fetched_at,
+                           TimeBasis.TRADE_DATE, DataStatus.HISTORICAL)
+
+    def fetch_minute_bars(self, code: str, start: datetime, end: datetime,
+                          period: str = "1") -> FetchResult:
+        dataset = "minute_bars"
+        raw = self._call(dataset, "stock_zh_a_minute", symbol=sina_symbol(code), period=str(period), adjust="")
+        fetched_at = now_utc()
+        df = normalize_sina_minute(raw, code, period, dataset)
+        if not df.empty:  # 新浪接口返回最近若干天，按请求区间截取
+            lo = start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+            hi = end.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+            df = df.loc[(df["bar_time"] >= lo) & (df["bar_time"] <= hi)].reset_index(drop=True)
+        last_bar = datetime.fromisoformat(str(df["bar_time"].iloc[-1])) if not df.empty else None
+        return FetchResult(dataset, self._source("stock_zh_a_minute", "sina"), df, fetched_at,
+                           TimeBasis.BAR_TIME, DataStatus.UNKNOWN_TIME if last_bar is None else DataStatus.HISTORICAL,
+                           last_bar)
+
+
 def build_adapter(cfg: DataSourceConfig, sleeper: Callable[[float], Any] = time.sleep) -> MarketDataAdapter:
     if cfg.provider == "akshare":
+        if cfg.upstream == "sina":
+            return AKShareSinaAdapter(cfg, sleeper=sleeper)
         return AKShareAdapter(cfg, sleeper=sleeper)
     raise ValueError(f"不支持的数据源: {cfg.provider}")
