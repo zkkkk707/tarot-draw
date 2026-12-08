@@ -27,7 +27,7 @@ def make_title(w, h):
     except Exception: f = ImageFont.load_default()
     try: fs = ImageFont.truetype(SERIF, int(10.5 * s))
     except Exception: fs = ImageFont.load_default()
-    x = int(w * 0.888); y = int(h * 0.235); step = int(61 * s)
+    x = int(w * 0.905); y = int(h * 0.235); step = int(61 * s)
     for i, ch in enumerate('江南十二境'):
         bb = d.textbbox((0, 0), ch, font=f); cw = bb[2] - bb[0]
         d.text((x - cw / 2 - bb[0], y + i * step), ch, font=f, fill=(240, 231, 208, 255))

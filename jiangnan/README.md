@@ -69,9 +69,9 @@ tests/              开发期的单项测试与低清预演（animatic，含摄�
 ```bash
 pip install bpy numpy scipy pillow          # bpy 5.x（Blender 作为 Python 模块）；另需 ffmpeg
 python3 build.py --blend output/jiangnan.blend                      # 约 20 s，导出工程
-python3 render.py -- --res 1280x720 --spp 12 --out output/frames     # 4 核 CPU 约 4–5 小时；可随时中断续渲
+python3 render.py -- --res 1280x720 --spp 12 --out output/frames     # 4 核 CPU 实测约 4.7 小时；可随时中断续渲
 python3 post.py --frames output/frames --audio audio/bgm.m4a --out output/jiangnan_shier_jing_720p24.mp4
-python3 post.py --frames output/frames --audio audio/bgm.m4a --out output/jiangnan_shier_jing_1080p24.mp4 --upscale 1920x1080
+python3 post.py --frames output/frames --audio audio/bgm.m4a --out output/jiangnan_shier_jing_1080p24.mp4 --upscale 1920x1080 --crf 20
 python3 tests/animatic.py -- --step 6 --res 480x270 --spp 4          # 低清预演 + 穿模检测
 ```
 
