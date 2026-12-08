@@ -1,6 +1,6 @@
 // Shared constants, easing and small math helpers (pure JS: used by browser and node tools).
 export const FPS = 60;
-export const FRAMES = 824;                 // 13.733 s, matches the reference track
+export const FRAMES = 823;                 // 13.733 s, matches the reference track
 export const DURATION = FRAMES / FPS;
 
 // Music event table (seconds), measured from the reference audio track (126 BPM, bar = 1.904 s).

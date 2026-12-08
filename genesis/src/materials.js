@@ -154,7 +154,7 @@ const FRAG_SURFACE = /* glsl */`
     // carved strata show on steep faces
     float strata = smoothstep(0.3, 0.5, abs(fract(hgt * 9.0 + mn.b * 3.2 + mf.b * 0.5) - 0.5)) * smoothstep(0.8, 2.2, slope) * (0.4 + 0.6 * mn.r);
     vec3 lc = tC.rgb * (0.80 + 0.3 * mn.g + 0.2 * (mf.g - 0.5)) * mix(1.0, 0.78, strata) * mix(1.0, 0.5, wet);
-    float lr = mix(0.62, 0.42, tX.g) + (mn.b - 0.5) * 0.16 + (mf.r - 0.5) * 0.12; lr = mix(lr, 0.16, wet);
+    float lr = mix(0.62, 0.42, tX.g) + (mn.b - 0.5) * 0.16 + (mf.r - 0.5) * 0.12; lr = mix(lr, 0.42, wet);
     float gold = tC.a * smoothstep(0.5, 1.0, g);
     lc = mix(lc, vec3(0.92, 0.66, 0.26), gold); lr = mix(lr, 0.38, gold);
     diffuseColor.rgb = mix(diffuseColor.rgb, lc, land); roughnessFactor = mix(roughnessFactor, lr, land); metalnessFactor = mix(metalnessFactor, gold * 0.55, land);

@@ -133,7 +133,8 @@ void main(){
   float shallow = exp(-depth * 22.0);
   vec3 body = mix(vec3(0.010, 0.060, 0.070), vec3(0.05, 0.22, 0.19), shallow) * (sunE * max(Ls.y, 0.0) * 0.5 + moonE * max(Lm.y, 0.0) * 0.5 + uAmbient);
   float spS = min(pow(max(dot(n, normalize(Ls + V)), 0.0), 800.0) * 3.0, 0.55), spM = min(pow(max(dot(n, normalize(Lm + V)), 0.0), 600.0) * 3.0, 0.6);
-  vec3 col = body * (1.0 - fres) + refl * fres * 0.92 + sunE * spS + moonE * spM;
+  float spark = smoothstep(0.72, 0.93, texture2D(uNoiseT, vW.xz * 13.0 + fl * 2.6).r);
+  vec3 col = body * (1.0 - fres) + refl * fres * 0.92 + sunE * spS * (0.16 + 0.9 * spark) + moonE * spM * (0.2 + 0.8 * spark);
   // a pale line where water meets stone
   float foam = (1.0 - smoothstep(0.0, 0.014, depth)) * (0.5 + 0.5 * texture2D(uNoiseT, vW.xz * 6.0 + fl).b);
   col = mix(col, vec3(0.75, 0.82, 0.8) * (sunE * 0.2 + uAmbient * 3.0), foam * 0.5);
@@ -172,6 +173,14 @@ export function buildWorld(scene, terrain, renderer) {
 
   // ---- pines ----
   const pineGeos = [pineGeometry(11, 1), pineGeometry(23, 1), pineGeometry(37, 2)], pineMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, envMapIntensity: 0.7 });
+  // needle texture: object-space noise breaks the pads into tufts so that close pines do not read as smooth blobs
+  pineMat.onBeforeCompile = (sh) => { sh.uniforms.uNoiseT = shared.uNoiseT;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPineP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPineP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPineP; uniform sampler2D uNoiseT;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec3 q = vPineP; float n1 = texture2D(uNoiseT, q.xz * 2.6 + q.y * 3.1).r, n2 = texture2D(uNoiseT, q.xz * 9.0 + q.y * 7.7 + 0.37).g, n3 = texture2D(uNoiseT, vec2(atan(q.z, q.x) * 1.9, q.y * 14.0)).b;
+          float tuft = smoothstep(0.25, 0.75, n1 * 0.55 + n2 * 0.45); diffuseColor.rgb *= mix(0.32, 1.45, tuft) * (0.8 + 0.4 * n3); diffuseColor.rgb += vec3(0.02, 0.035, 0.0) * smoothstep(0.7, 0.95, n2); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (texture2D(uNoiseT, vPineP.xz * 9.0 + vPineP.y * 7.7 + 0.37).g - 0.5) * 0.4, 0.3, 1.0);'); };
   const path = []; for (let t = 9.0; t < 11.5; t += 0.03) path.push(cameraAt(t).pos);
   const sites = Object.values(terrain.sites), trees = [[], [], []];
   const tryAdd = (x, z, s, variant) => { const h = S.H(x, z); for (const P of path) if (Math.hypot(P[0] - x, P[2] - z) < 0.2 + s * 0.42 && h + s * 1.02 > P[1] - 0.2) return false; trees[variant].push({ x, z, h, s, rot: rnd() * 6.283, tilt: (rnd() - 0.5) * 0.12 }); return true; };
@@ -184,7 +193,7 @@ export function buildWorld(scene, terrain, renderer) {
     tryAdd(x, z, (0.085 + 0.1 * rnd()) * (1 - 0.35 * sstep(h, 0.6, 2.0)), Math.floor(rnd() * 2));
   }
   // hero pines beside the flight path and the pavilions
-  for (const [x, z, s] of [[-1.13, 2.56, 0.34], [-0.8, 2.3, 0.27], [0.75, 1.55, 0.2], [0.25, 3.05, 0.26], [-1.75, 1.35, 0.3], [-3.0, 2.55, 0.4], [-3.3, 3.5, 0.36], [1.25, 3.0, 0.22], [2.5, 3.5, 0.38], [1.9, 1.75, 0.3], [-2.75, 0.32, 0.3], [1.9, -0.85, 0.3], [5.45, 0.7, 0.26]]) trees[2].push({ x, z, h: S.H(x, z), s, rot: rnd() * 6.283, tilt: (rnd() - 0.5) * 0.1 });
+  for (const [x, z, s] of [[-1.16, 2.6, 0.22], [-0.78, 2.3, 0.17], [0.75, 1.55, 0.2], [0.25, 3.05, 0.26], [-1.75, 1.35, 0.3], [-3.0, 2.55, 0.4], [-3.3, 3.5, 0.36], [1.25, 3.0, 0.22], [2.5, 3.5, 0.38], [1.9, 1.75, 0.3], [-2.75, 0.32, 0.3], [1.9, -0.85, 0.3], [5.45, 0.7, 0.26]]) trees[2].push({ x, z, h: S.H(x, z), s, rot: rnd() * 6.283, tilt: (rnd() - 0.5) * 0.1 });
   const pines = pineGeos.map((g, i) => { const m = new THREE.InstancedMesh(g, pineMat, trees[i].length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.visible = false; root.add(m); return m; });
   for (const list of trees) for (const T of list) { T.start = S.start(T.x, T.z); T.dur = Math.max(S.dur(T.x, T.z), 0.05); }
 

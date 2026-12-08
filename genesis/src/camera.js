@@ -25,14 +25,14 @@ const POS = [
   { t: EV.REVEAL, v: [-2.4, 0.52, 3.2] },                 // out over the lake, the sun above the main peak
   { t: 10.1, v: [-0.2, 0.36, 3.08] },
   { t: 10.55, v: [1.85, 0.44, 2.85] },
-  { t: 11.0, v: sph(48, 7.5, 5.3) },                      // rising between the southern hills
-  { t: EV.FINAL, v: sph(40, 13, 8.6) },                   // Act IV: spiral ascent
-  { t: 12.1, v: sph(34, 19.5, 15.6) },
-  { t: 12.7, v: sph(30.5, 24.6, 23.6) },
-  { t: 13.2, v: sph(28.8, 26.8, 28.5) },
-  { t: EV.END, v: sph(28.3, 27.3, 29.7) },
-  { t: 13.75, v: sph(28.0, 27.5, 30.3) },
-  { t: 14.4, v: sph(27.7, 27.7, 30.9) },
+  { t: 11.0, v: sph(55, 8.5, 5.3) },                      // rising out over the southern shore
+  { t: EV.FINAL, v: sph(54, 14.5, 8.6) },                 // Act IV: out through the widest gap between the rings
+  { t: 12.1, v: sph(46, 19.5, 15.6) },
+  { t: 12.7, v: sph(35.5, 24.6, 24.2) },
+  { t: 13.2, v: sph(30.0, 26.8, 28.4) },
+  { t: EV.END, v: sph(28.8, 27.3, 29.5) },
+  { t: 13.75, v: sph(28.3, 27.5, 30.1) },
+  { t: 14.4, v: sph(28.0, 27.7, 30.7) },
 ];
 // look-at keys
 const TGT = [
@@ -45,7 +45,7 @@ const TGT = [
 const FOV = pchip([[-0.6, 40], [0, 40], [2.6, 39], [3.45, 40], [4.4, 45], [5.82, 47], [7.4, 46], [8.4, 52], [9.62, 54], [10.6, 52], [11.6, 44], [12.6, 38], [13.4, 36], [14.4, 36]]);
 const ROLL = pchip([[-0.6, 0], [3.4, 0], [4.4, -3], [5.6, 0], [6.6, 5], [7.5, 0], [8.5, -9], [9.3, -4], [10.3, 5], [11.2, 0], [14.4, 0]]);
 // aperture as a blur scale (0 = pinhole); focus distance follows the subject of each shot
-const APERTURE = pchip([[-0.6, 0.55], [3.4, 0.6], [4.6, 0.75], [7.6, 0.7], [9.2, 1.0], [10.8, 1.0], [12.2, 0.55], [14.4, 0.42]]);
+const APERTURE = pchip([[-0.6, 0.6], [3.4, 0.7], [4.6, 0.9], [7.6, 0.8], [9.2, 1.6], [10.8, 1.6], [12.2, 0.7], [14.4, 0.45]]);
 
 const posF = smoothed(cubicSpline(POS), 0.11, 11);
 const tgtF = smoothed(cubicSpline(TGT), 0.16, 11);
@@ -54,7 +54,7 @@ const fovF = smoothed((t) => [FOV(t), ROLL(t), APERTURE(t)], 0.14, 9);
 // focus subject: the core, then the sun, then the terrain ahead, then the world centre
 const FOCUS = smoothed(cubicSpline([
   { t: -0.6, v: [0, 0, 0] }, { t: EV.OPEN, v: [0, 0, 0] }, { t: 5.82, v: [0, 2.4, 0] }, { t: 7.2, v: [-0.2, 3.9, -1.6] }, { t: 8.0, v: [0, 0, 0.5] },
-  { t: 9.2, v: [-2.6, 0.2, 2.9] }, { t: 9.62, v: [-0.95, 0.4, 2.45] }, { t: 10.3, v: [-0.6, 0.8, 1.0] }, { t: 11.2, v: [0, 0.6, 0.5] }, { t: 12.0, v: [0, 0.5, 0] }, { t: 14.4, v: [0, 0.5, 0] }]), 0.18, 9);
+  { t: 9.1, v: [-1.6, 0.2, 2.0] }, { t: 9.62, v: [-1.0, 1.3, -1.9] }, { t: 10.4, v: [-0.9, 1.4, -2.0] }, { t: 11.2, v: [-0.3, 0.8, -0.6] }, { t: 12.0, v: [0, 0.5, 0] }, { t: 14.4, v: [0, 0.5, 0] }]), 0.18, 9);
 
 export function cameraAt(t) {
   const pos = posF(t), tgt = tgtF(t), [fov, roll, aperture] = fovF(t);

@@ -149,7 +149,7 @@ export function bakeMaps(T, seed = 991) {
   const A = new Float32Array(N * N * 4);          // H, dH/dx, dH/dz, start
   const C = new Uint8Array(N * N * 4);            // albedo rgb (sRGB), gold-line mask
   const X = new Uint8Array(N * N * 4);            // duration/2, thinness, water mask, keep-bronze
-  const ochre = hex(0x7d5a2c), sand = hex(0x7c7446), green = hex(0x1f8060), dgreen = hex(0x12503f), lgreen = hex(0x4f9a72), blue = hex(0x17508f), dblue = hex(0x0f2f5c), lblue = hex(0x5b9bd0), ink = hex(0x0b1614), white = hex(0xcfe0d2), bed = hex(0x163f40);
+  const ochre = hex(0x76562a), sand = hex(0x5e673c), green = hex(0x1f8060), dgreen = hex(0x12503f), lgreen = hex(0x4f9a72), blue = hex(0x17508f), dblue = hex(0x0f2f5c), lblue = hex(0x5b9bd0), ink = hex(0x0b1614), white = hex(0xcfe0d2), bed = hex(0x163f40);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const idx = j * N + i, x = (i + 0.5) * step - EXTENT, z = (j + 0.5) * step - EXTENT, r = Math.hypot(x, z);
     const i0 = Math.max(i - 1, 0), i1 = Math.min(i + 1, N - 1), j0 = Math.max(j - 1, 0), j1 = Math.min(j + 1, N - 1);

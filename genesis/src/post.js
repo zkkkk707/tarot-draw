@@ -131,7 +131,7 @@ const GATHER_FRAG = /* glsl */`precision highp float;
 layout(location = 1) out highp vec4 oNear;
 uniform sampler2D tPre; uniform sampler2D tTile; uniform vec2 uPx; uniform float uSeed; varying vec2 vUv;
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-const int N = 56;
+const int N = 64;
 void main(){
   vec4 c0 = texture(tPre, vUv); float cc = c0.a, nearR = texture(tTile, vUv).r, R = max(abs(cc), nearR);
   float n0 = smoothstep(1.0, 2.0, -cc);
@@ -159,8 +159,8 @@ void main(){
   float len = length(vel * uRes), mx = 0.028 * uRes.x; if (pc.w <= 0.0) len = 0.0; if (len > mx) { vel *= mx / len; len = mx; }
   vec3 c = texture2D(tColor, vUv).rgb; if (len < 0.8) { gl_FragColor = vec4(c, 1.0); return; }
   float j = ign(gl_FragCoord.xy + uSeed * 5.0) - 0.5; vec3 acc = vec3(0.0);
-  for (int i = 0; i < 11; i++) { float tt = (float(i) + 0.5 + j) / 11.0 - 0.5; acc += texture2D(tColor, vUv + vel * tt).rgb; }
-  gl_FragColor = vec4(acc / 11.0, 1.0);
+  for (int i = 0; i < 16; i++) { float tt = (float(i) + 0.5 + j) / 16.0 - 0.5; acc += texture2D(tColor, vUv + vel * tt).rgb; }
+  gl_FragColor = vec4(acc / 16.0, 1.0);
 }`;
 
 // ---------------- bloom ----------------
@@ -191,7 +191,7 @@ void main(){
   // cool ink in the shadows, a trace of warmth in the highlights
   c += vec3(-0.006, 0.002, 0.010) * (1.0 - smoothstep(0.0, 0.35, g)) + vec3(0.010, 0.004, -0.008) * smoothstep(0.55, 1.0, g);
   float n1 = hash(gl_FragCoord.xy + uSeed * 17.0), n2 = hash(gl_FragCoord.xy * 1.37 + uSeed * 29.0 + 11.0);
-  c += (n1 + n2 - 1.0) * (0.011 * (1.0 - 0.6 * g) + 1.0 / 255.0);
+  c += (n1 + n2 - 1.0) * (0.0085 * (1.0 - 0.6 * g) + 1.0 / 255.0);
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
@@ -208,7 +208,7 @@ export class Pipeline {
     this.rtA = rt(W, H); this.rtB = rt(W, H); this.rtAcc = rt(W, H);
     this.rtPre = rt(hw, hh); this.tw = Math.round(hw / 8); this.th = Math.round(hh / 8); this.rtTile = rt(this.tw, this.th); this.rtTile2 = rt(this.tw, this.th);
     this.rtGather = new THREE.WebGLRenderTarget(hw, hh, { type: HF, depthBuffer: false, count: 2 });
-    this.bloom = []; let bw = hw, bh = hh; for (let i = 0; i < 6; i++) { this.bloom.push({ d: rt(bw, bh), u: rt(bw, bh), w: bw, h: bh }); bw = Math.max(2, Math.round(bw / 2)); bh = Math.max(2, Math.round(bh / 2)); }
+    this.bloom = []; let bw = hw, bh = hh; const levels = Math.max(3, Math.round(Math.log2(H / 1080)) + 6); for (let i = 0; i < levels; i++) { this.bloom.push({ d: rt(bw, bh), u: rt(bw, bh), w: bw, h: bh }); bw = Math.max(2, Math.round(bw / 2)); bh = Math.max(2, Math.round(bh / 2)); }
     this.hw = hw; this.hh = hh;
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null); this.quad.frustumCulled = false; this.qscene = new THREE.Scene(); this.qscene.add(this.quad); this.qcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const cam = this.camU = { tDepth: { value: this.depth }, uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uNear: { value: 0.06 }, uFar: { value: 900 }, uSeed: { value: 0 } };
@@ -219,7 +219,7 @@ export class Pipeline {
     this.mVol = M(VOL_FRAG, { ...cam, ...U({ tCloud: res.cloudTex, tNoise: null, uCamPos: new THREE.Vector3(), uCover: 0, uFog: 0, uAir: 0.01, uDiscR: DISC_R, uKeyDir: new THREE.Vector3(0, 1, 0), uKeyCol: new THREE.Color(1, 1, 1) }),
       uTime: shared.uTime, uSunPos: shared.uSunPos, uSunCol: shared.uSunCol, uMoonPos: shared.uMoonPos, uMoonCol: shared.uMoonCol });
     this.mComp = M(COMP_FRAG, { ...cam, ...U({ tColor: this.rtScene.texture, tAO: this.rtAO2.texture, tVol: this.rtVol.texture, uVolRes: new THREE.Vector2(this.volW, this.volH), uAO: 0.8 }) });
-    this.mPre = M(DOFPRE_FRAG, { ...cam, ...U({ tColor: this.rtA.texture, uFullPx: new THREE.Vector2(1 / W, 1 / H), uFocus: 10, uCocK: 0, uMaxCoc: 0.011 * H }) });
+    this.mPre = M(DOFPRE_FRAG, { ...cam, ...U({ tColor: this.rtA.texture, uFullPx: new THREE.Vector2(1 / W, 1 / H), uFocus: 10, uCocK: 0, uMaxCoc: 0.016 * H }) });
     this.mTile = M(TILE_FRAG, U({ tPre: this.rtPre.texture, uPx: new THREE.Vector2(1 / hw, 1 / hh) }));
     this.mDilate = M(DILATE_FRAG, U({ tTile: null, uPx: new THREE.Vector2(1 / this.tw, 1 / this.th) }));
     this.mGather = M(GATHER_FRAG, U({ tPre: this.rtPre.texture, tTile: this.rtTile.texture, uPx: new THREE.Vector2(1 / hw, 1 / hh), uSeed: 0 }));
