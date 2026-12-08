@@ -2,6 +2,7 @@
 // with procedural engraving, gold inlay, patina and terrain displacement injected into the shader.
 import * as THREE from 'three';
 import { EXTENT, WATER_Y } from './terrain.js';
+import { GROW_GLSL } from './core.js';
 
 export const shared = {
   uAtlas: { value: null }, uPat: { value: null }, uNoiseT: { value: null },
@@ -17,6 +18,7 @@ varying vec3 vObjP; varying vec3 vObjN; varying vec3 vWPos;
 #ifdef PLATE
 attribute float aDisp; attribute float aFace;
 uniform sampler2D uTerA; uniform sampler2D uTerX; uniform float uTime; uniform float uExtent;
+${GROW_GLSL}
 varying float vFace; varying vec2 vTuv; varying vec3 vNx; varying vec3 vNy; varying vec3 vNz;
 #endif
 `;
@@ -26,7 +28,7 @@ const VERT_DISPLACE = /* glsl */`
   vec2 tuv = position.xz / (2.0 * uExtent) + 0.5;
   if (aDisp > 0.5) {
     vec4 ta = textureLod(uTerA, tuv, 0.0); float du = textureLod(uTerX, tuv, 0.0).r * 2.0;
-    float g = clamp((uTime - ta.a) / max(du, 0.05), 0.0, 1.0); g = g * g * g * (g * (g * 6.0 - 15.0) + 10.0);
+    float g = growG(uTime, ta.a, du);
     transformed.y += ta.r * g;
   }
 }
@@ -58,6 +60,7 @@ uniform vec3 uSunPos; uniform vec3 uSunCol; uniform vec3 uMoonPos; uniform vec3 
 varying vec3 vObjP; varying vec3 vObjN; varying vec3 vWPos;
 #ifdef PLATE
 uniform sampler2D uTerA; uniform sampler2D uTerC; uniform sampler2D uTerX; uniform float uTime;
+${GROW_GLSL}
 varying float vFace; varying vec2 vTuv; varying vec3 vNx; varying vec3 vNy; varying vec3 vNz;
 #endif
 
@@ -146,7 +149,7 @@ const FRAG_SURFACE = /* glsl */`
   gLand = 0.0; gThin = 0.0;
   if (vFace < 0.5) {
     vec4 tA = texture2D(uTerA, vTuv); vec4 tX = texture2D(uTerX, vTuv); vec4 tC = texture2D(uTerC, vTuv);
-    float g = clamp((uTime - tA.a) / max(tX.r * 2.0, 0.05), 0.0, 1.0); g = g * g * g * (g * (g * 6.0 - 15.0) + 10.0);
+    float g = growG(uTime, tA.a, tX.r * 2.0);
     vec4 mn = texture2D(uNoiseT, vWPos.xz * 1.3); vec4 mf = texture2D(uNoiseT, vWPos.xz * 7.1 + 0.21);
     float land = smoothstep(0.0, 0.3, g - 0.3 * mn.r) * (1.0 - tX.a);
     float hgt = tA.r * g; float wet = (1.0 - smoothstep(${(WATER_Y - 0.004).toFixed(4)}, ${(WATER_Y + 0.03).toFixed(4)}, hgt)) * step(0.2, g);
@@ -237,7 +240,7 @@ export function bronze({ ring = [0, 1, 0, 1], rowA = [-1, 1, 0, 0], rowB = [-1, 
 // depth / distance materials that follow the terrain displacement (for shadow maps)
 export function plateShadowMaterials() {
   const patch = (m) => { m.onBeforeCompile = (sh) => { for (const k of ['uTerA', 'uTerX', 'uTime', 'uExtent']) sh.uniforms[k] = shared[k];
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n#define PLATE 1\nattribute float aDisp; uniform sampler2D uTerA; uniform sampler2D uTerX; uniform float uTime; uniform float uExtent;\n')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n#define PLATE 1\nattribute float aDisp; uniform sampler2D uTerA; uniform sampler2D uTerX; uniform float uTime; uniform float uExtent;\n' + GROW_GLSL)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_DISPLACE); }; m.customProgramCacheKey = () => 'plateShadow'; return m; };
   return { depth: patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })), distance: patch(new THREE.MeshDistanceMaterial()) };
 }

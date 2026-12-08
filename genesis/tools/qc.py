@@ -5,7 +5,7 @@ usage: python3 tools/qc.py <film.mp4> [<reference.mov>]"""
 import subprocess, sys, json, hashlib
 import numpy as np
 film = sys.argv[1]; ref = sys.argv[2] if len(sys.argv) > 2 else None
-EV = {'START': 0.10, 'OPEN': 3.45, 'MID': 5.82, 'PRE': 7.25, 'DROP': 7.72, 'REVEAL': 9.62, 'FINAL': 11.53, 'END': 13.43}
+EV = {'START': 0.10, 'OPEN': 3.45, 'MID': 5.82, 'HIT': 7.12, 'PRE': 7.25, 'DROP': 7.72, 'REVEAL': 9.62, 'FINAL': 11.53, 'END': 13.43}
 def probe(f): return json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', f], capture_output=True, text=True).stdout)
 P = probe(film); v = [s for s in P['streams'] if s['codec_type'] == 'video'][0]; a = [s for s in P['streams'] if s['codec_type'] == 'audio'][0]
 print(f"video: {v['codec_name']} {v['profile']} {v['width']}x{v['height']} {v['r_frame_rate']} fps, {v['nb_frames']} frames, {float(v['duration']):.3f} s, {v['pix_fmt']}, {int(v.get('bit_rate', 0)) / 1e6:.1f} Mb/s")

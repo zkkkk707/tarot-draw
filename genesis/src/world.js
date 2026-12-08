@@ -1,7 +1,7 @@
 // The living part of the miniature world: water with planar reflections, waterfalls, pines, pavilions.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mulberry32, makeNoise, clamp, lerp, smoother, sstep, ssstep, EV, FPS } from './core.js';
+import { mulberry32, makeNoise, clamp, lerp, smoother, sstep, ssstep, EV, FPS, growG, GROW_GLSL } from './core.js';
 import { shared } from './materials.js';
 import { EXTENT, WATER_Y, RIVER, CASCADE, polyDist } from './terrain.js';
 import { DISC_R } from './rig.js';
@@ -12,7 +12,7 @@ function makeSampler(terrain) {
   const bil = (arr, ch, x, z) => { const fx = clamp((x + EXTENT) / step - 0.5, 0, N - 1.001), fz = clamp((z + EXTENT) / step - 0.5, 0, N - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = (j * N + i) * 4 + ch;
     return lerp(lerp(arr[o], arr[o + 4], u), lerp(arr[o + N * 4], arr[o + N * 4 + 4], u), v); };
   const H = (x, z) => bil(A, 0, x, z), start = (x, z) => bil(A, 3, x, z), dur = (x, z) => bil(X, 0, x, z) / 255 * 2;
-  const growth = (x, z, t) => smoother((t - start(x, z)) / Math.max(dur(x, z), 0.05));
+  const growth = (x, z, t) => growG(t, start(x, z), dur(x, z));
   return { H, start, dur, growth, heightAt: (x, z, t) => H(x, z) * growth(x, z, t), water: (x, z) => bil(X, 2, x, z) / 255, thin: (x, z) => bil(X, 1, x, z) / 255, slope: (x, z) => Math.hypot(bil(A, 1, x, z), bil(A, 2, x, z)) };
 }
 
@@ -114,11 +114,12 @@ void main(){
 const WATER_FRAG = /* glsl */`
 uniform sampler2D uTerA; uniform sampler2D uTerX; uniform sampler2D uNoiseT; uniform sampler2D tRefl; uniform mat4 uReflM; uniform float uHasRefl;
 uniform float uTime; uniform float uExtent; uniform vec3 uSunPos; uniform vec3 uSunCol; uniform vec3 uMoonPos; uniform vec3 uMoonCol; uniform vec3 uAmbient;
+${GROW_GLSL}
 varying vec3 vW;
 void main(){
   vec2 tuv = vW.xz / (2.0 * uExtent) + 0.5; vec4 tA = texture2D(uTerA, tuv); vec4 tX = texture2D(uTerX, tuv);
-  float g = clamp((uTime - tA.a) / max(tX.r * 2.0, 0.05), 0.0, 1.0); g = g * g * g * (g * (g * 6.0 - 15.0) + 10.0);
-  float depth = ${WATER_Y.toFixed(4)} - tA.r * g; if (depth <= 0.0005 || tX.b < 0.02) discard;
+  float g = growG(uTime, tA.a, tX.r * 2.0);
+  float depth = ${WATER_Y.toFixed(4)} - tA.r * g - (1.0 - waterFill(uTime)) * 0.15; if (depth <= 0.0005 || tX.b < 0.02) discard;
   // ripples: slow cross-chop on the lake, directional drift where the river runs
   float river = smoothstep(1.9, 2.6, vW.x) * step(0.0, vW.x);
   vec2 fl = mix(vec2(0.012, 0.007), vec2(0.34, 0.07), river) * uTime;
@@ -205,17 +206,17 @@ export function buildWorld(scene, terrain, renderer) {
   const o = new THREE.Object3D(); let frozen = false;
   function update(t) {
     const on = t > 8.1;
-    water.visible = t > 8.35;
+    water.visible = t > 7.45;
     // pines ride up with the land and unfurl once it has mostly risen
     if (on && !(frozen && t > 12.2)) {
       for (let v = 0; v < 3; v++) { const list = trees[v], m = pines[v]; m.visible = true;
-        for (let i = 0; i < list.length; i++) { const T = list[i], g = smoother((t - T.start) / T.dur), sp = ssstep(t, T.start + 0.5 * T.dur, T.start + T.dur + 0.55);
+        for (let i = 0; i < list.length; i++) { const T = list[i], g = growG(t, T.start, T.dur), sp = ssstep(t, T.start + 0.5 * T.dur, T.start + T.dur + 0.55);
           o.position.set(T.x, T.h * g - 0.012, T.z); o.rotation.set(T.tilt, T.rot, 0); o.scale.set(T.s * (0.25 + 0.75 * sp) * Math.min(1, sp * 4), T.s * sp, T.s * (0.25 + 0.75 * sp) * Math.min(1, sp * 4)); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }
         m.instanceMatrix.needsUpdate = true; }
       frozen = t > 12.2;
     } else if (!on) for (const m of pines) m.visible = false;
     // pavilions rise out of their shelves like stage machinery
-    for (const B of buildings) { const g = smoother((t - B.start) / B.dur), rise = ssstep(t, B.start + 0.45 * B.dur, B.start + B.dur + 0.75); B.obj.visible = rise > 0.001; B.obj.position.y = B.site.y * g - (1 - rise) * B.h * 1.04 - 0.004; }
+    for (const B of buildings) { const g = growG(t, B.start, B.dur), rise = ssstep(t, B.start + 0.45 * B.dur, B.start + B.dur + 0.75); B.obj.visible = rise > 0.001; B.obj.position.y = B.site.y * g - (1 - rise) * B.h * 1.04 - 0.004; }
     // waterfalls
     const front = clamp((t - 10.78) * 0.62, 0, 1.2); rimFall.visible = front > 0.001; rimFall.material.uniforms.uFront.value = front;
     cascade.visible = t > 9.3; cascade.material.uniforms.uFront.value = clamp((t - 9.3) * 1.3, 0, 1.2); cascade.material.uniforms.uOpacity.value = 0.85;

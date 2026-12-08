@@ -21,8 +21,9 @@
 | --- | --- | --- |
 | 0.10 s | 起音 | 第一幕 混沌未分 |
 | 3.45 s | 低音上行、镲片进入 | 核心解锁，环盘弹开（第二幕） |
-| 7.25 – 7.72 s | 低频抽空、上升音效 | 环盘"吸气"蓄势，镜头悬停在最高点 |
-| 7.72 s | 底鼓进入 | 六层环盘依次锁平成罗盘，镜头俯冲（第三幕） |
+| 6.77 s | 转折前一拍 | 镜头加速越过最高点俯冲而下，六层环盘依次拍平成罗盘 |
+| 7.12 s | 节奏转折 | 镜头急刹、低悬在西岸；群山带着过冲拔地而起，峰顶直逼太阳（第三幕） |
+| 7.72 s | 底鼓进入 | 隆起的波前传到盘缘，外圈群山升起；湖盆注水 |
 | 9.62 s | 第二小节重拍 | 山河完全显现，贴湖面低飞 |
 | 11.53 s | 第三小节 | 螺旋升起（第四幕） |
 | 13.43 s | 最后一记底鼓 | 镜头落定在最终构图 |
@@ -31,12 +32,12 @@
 
 | 文件 | 规格 |
 | --- | --- |
-| `output/genesis_4k60.mp4` | 3840×2160，60 fps，823 帧，H.264 High（约 50 Mb/s），原始 AAC 音轨 |
+| `output/genesis_4k60.mp4` | 3840×2160，60 fps，823 帧，H.264 High（两遍编码 54 Mb/s），原始 AAC 音轨 |
 | `output/genesis_1080p60.mp4` | 由同一批 4K 帧 Lanczos 缩小，CRF 16，方便手机 / 普通播放器预览 |
 
 `python3 tools/qc.py <成片.mp4> <参考视频.mov>` 会给出客观检查：音频包与参考是否逐字节一致、冻结帧 / 黑帧、亮度跳变、单帧运动尖峰，以及各音乐事件前后的画面运动能量。
 
-成片在 6.30–7.72 s 之间做了一次后期变速（`tools/ramp.py`）：画面先渐慢到 0.4 倍速，在 7.18 s 的音乐转折处瞬间跳到约 2.7 倍速，7.72 s 底鼓进入时回到原时间线。变速段的中间帧由相邻渲染帧混合得到，音轨不变。
+7.12 s 这一下是靠"变速运镜"做出来的，而且是真渲染、不是后期混帧：镜头有自己的时钟（`src/camera.js` 的 `camClock`），5.4 s 起以约 2.4 倍速跑完越顶和俯冲，在 7.12 s 前 0.3 秒急刹到 0.3 倍速，之后贴着湖岸慢速滑行，10.0 s 回到全片时间线；世界本身（环盘、日月、山河）始终按音乐时间走。山体的喷发见 `src/core.js` 的 `growG`。
 
 ## 复现
 
@@ -47,8 +48,8 @@ node tools/bake_terrain.mjs                      # 烘焙地形图到 assets/
 node tools/check_path.mjs 30                     # 运镜净空 / 加速度检查
 tools/sheet.sh look 1,5,7.72,10.3,13.6 960 540 3 # 抽帧联系表
 node tools/render.mjs --w 3840 --h 2160 --out out/4k --workers 4 --recycle 6   # 分段渲染，可断点续渲
-python3 tools/ramp.py out/4k <参考视频.mov> output/genesis_4k60.mp4 output/genesis_1080p60.mp4   # 变速卡点 + 合成 + 原始音轨流拷贝
-BITRATE=54M tools/assemble.sh out/4k <参考视频.mov> out/plain_4k60.mp4          # 不变速的原始时间线版本
+BITRATE=54M tools/assemble.sh out/4k <参考视频.mov> output/genesis_4k60.mp4     # 合成 + 原始音轨流拷贝
+tools/assemble.sh out/4k <参考视频.mov> output/genesis_1080p60.mp4 16 60 "scale=1920:1080:flags=lanczos"
 python3 tools/qc.py output/genesis_4k60.mp4 <参考视频.mov>
 ```
 

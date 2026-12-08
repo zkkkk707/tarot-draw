@@ -29,18 +29,20 @@ const CAGE_AT_OPEN = [-100, 75, -140, 110, -50, 150];     // plate angles (deg) 
 const CAGE_SPIN = [-7.0, 5.5, -4.6, 6.4, -5.2, 4.2];     // slow spin (deg/s) while closed
 const OPEN_FAN = [-30, 22, -27, 28, -21, 30];            // "open" fan: alternately ruffled, upper hemisphere free
 const OPEN_DELAY = [0.0, 0.07, 0.14, 0.21, 0.28, 0.35];  // inner -> outer
-const LOCK_DELAY = [0.0, 0.05, 0.10, 0.15, 0.20, 0.25];  // ripple outward when the earth settles
+const LOCK_DELAY = [0.0, 0.03, 0.06, 0.09, 0.12, 0.15];  // ripple outward when the earth settles
+export const LOCK_T = 6.77;                              // the plates slam flat on the beat before the eruption
+const lockStep = (k, t) => spring(t - LOCK_T - LOCK_DELAY[k], 11, 9.5);
 
 export function plateAngle(k, t) {
   const cage = CAGE_AT_OPEN[k] + CAGE_SPIN[k] * (t - EV.OPEN);
   const o = spring(t - EV.OPEN - OPEN_DELAY[k], 3.0, 2.7);
   const breath = 1 + 0.05 * Math.sin(0.9 * t + k * 1.7);
-  const inhale = 1 + 0.2 * ssstep(t, EV.PRE - 0.1, EV.DROP);          // wind-up during the riser
+  const inhale = 1 + 0.2 * ssstep(t, LOCK_T - 0.55, LOCK_T);           // wind-up before the slam
   const open = OPEN_FAN[k] * breath * inhale;
-  const l = spring(t - EV.DROP - LOCK_DELAY[k], 5.4, 4.6);
+  const l = lockStep(k, t);
   return (cage * (1 - o) + open * o) * (1 - l) * DEG;
 }
-export function plateLock(k, t) { return spring(t - EV.DROP - LOCK_DELAY[k], 5.4, 4.6); }
+export function plateLock(k, t) { return lockStep(k, t); }
 // rotation of the whole plate assembly (and the inner double ring carrying its axle) about the pole
 export function assemblyAngle(t) { return -46 * DEG * (1 - ssstep(t, -0.6, EV.OPEN + 0.35)); }
 // rotation of the middle (three-luminaries) layer about the pole

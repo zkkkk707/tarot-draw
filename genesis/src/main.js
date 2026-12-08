@@ -50,7 +50,10 @@ async function init() {
   const SHUTTER = 0.5 / FPS;                                    // 180-degree shutter
   // fast mechanism moves get true multi-sample motion blur; otherwise camera reprojection is enough
   function subframes(t) { let w = 0; for (let k = 0; k < NPLATES; k++) w = Math.max(w, Math.abs(plateAngle(k, t + 0.004) - plateAngle(k, t - 0.004)) / 0.008 / DEG);
-    w = Math.max(w, Math.abs(midAngle(t + 0.004) - midAngle(t - 0.004)) / 0.008 / DEG * 0.8); return w > 260 ? 6 : w > 110 ? 4 : w > 42 ? 2 : 1; }
+    w = Math.max(w, Math.abs(midAngle(t + 0.004) - midAngle(t - 0.004)) / 0.008 / DEG * 0.8); let n = w > 260 ? 6 : w > 110 ? 4 : w > 42 ? 2 : 1;
+    const a = cameraAt(t - 0.004), b = cameraAt(t + 0.004), da = [0, 1, 2].map(i => a.tgt[i] - a.pos[i]), db = [0, 1, 2].map(i => b.tgt[i] - b.pos[i]);
+    const turn = Math.acos(Math.min(1, (da[0] * db[0] + da[1] * db[1] + da[2] * db[2]) / Math.hypot(...da) / Math.hypot(...db))) / 0.008 / DEG;
+    if (turn > 150) n = Math.max(n, 2); return n; }
   const URLOPTS = {}; for (const k of ['noClouds', 'dofScale', 'shutter', 'exposureMul', 'sub']) if (q.has(k)) URLOPTS[k] = +q.get(k);
   function renderFrame(f, opts = URLOPTS) {
     const T = f / FPS, n = opts.sub ?? subframes(T);

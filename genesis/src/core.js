@@ -8,6 +8,7 @@ export const EV = {
   START: 0.10,   // first note
   OPEN: 3.45,    // bass steps up, hats enter      -> armillary core unlocks
   MID: 5.82,     // bar line inside second phrase  -> sun & moon fully parted
+  HIT: 7.12,     // the rhythm break                -> the plates slam flat and the mountains erupt
   PRE: 7.25,     // bass steps up again, sub drops out (riser)
   DROP: 7.72,    // kick enters                    -> heaven/earth: plates lock into the world disc
   REVEAL: 9.62,  // bar 2 of the drop              -> landscape revealed
@@ -31,6 +32,29 @@ export function spring(tau, a = 7, b = 6) {
   if (tau <= 0) return 0;
   return 1 - Math.exp(-a * tau) * (Math.cos(b * tau) + (a / b) * Math.sin(b * tau));
 }
+
+// ---- landscape growth ----
+// Each point of the terrain carries a baked (start, duration) for its slow growth. Until REJOIN that growth is
+// replaced by an eruption at EV.HIT: the land shoots up to the level the slow growth would have reached at REJOIN,
+// overshoots and settles, then the baked growth carries on. The GLSL twin of this function is GROW_GLSL.
+export const REJOIN = 10.0, ERUPT = { a: 5.5, b: 10.0, s0: 8.60, s1: 8.86 };
+// eruption time of a point from its baked start: the core of the massif and the lake basin go at EV.HIT,
+// then the wave runs outwards and reaches the rim foothills with the kick at EV.DROP
+export const eruptAt = (start) => EV.HIT + (EV.DROP - EV.HIT) * smooth((start - ERUPT.s0) / (ERUPT.s1 - ERUPT.s0));
+export function growG(t, start, dur) {
+  dur = Math.max(dur, 0.05); const g = smoother((Math.max(t, REJOIN) - start) / dur);
+  return t < REJOIN ? g * spring(t - eruptAt(start), ERUPT.a, ERUPT.b) : g;
+}
+export const GROW_GLSL = `
+float growG(float t, float st, float du) {
+  float g = clamp((max(t, ${REJOIN.toFixed(3)}) - st) / max(du, 0.05), 0.0, 1.0); g = g * g * g * (g * (g * 6.0 - 15.0) + 10.0);
+  if (t < ${REJOIN.toFixed(3)}) { float tau = t - (${EV.HIT.toFixed(3)} + ${(EV.DROP - EV.HIT).toFixed(3)} * smoothstep(${ERUPT.s0.toFixed(3)}, ${ERUPT.s1.toFixed(3)}, st));
+    g *= tau <= 0.0 ? 0.0 : 1.0 - exp(-${ERUPT.a.toFixed(3)} * tau) * (cos(${ERUPT.b.toFixed(3)} * tau) + ${(ERUPT.a / ERUPT.b).toFixed(4)} * sin(${ERUPT.b.toFixed(3)} * tau)); }
+  return g;
+}
+// the lake fills after the basin has dropped: 0 = dry, 1 = full
+float waterFill(float t) { return smoothstep(7.45, 8.75, t); }
+`;
 
 // ---- tiny vector / quaternion helpers (arrays) ----
 export const v3 = {

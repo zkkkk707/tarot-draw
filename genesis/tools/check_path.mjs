@@ -11,7 +11,7 @@ for (let f = 0; f < FRAMES; f++) {
   const cl = clearance(c.pos, t);
   // terrain clearance: lowest gap within a small disc around the camera
   let tc = 1e9; const r = Math.hypot(c.pos[0], c.pos[2]);
-  if (r < 6.7 && t > EV.DROP) for (let a = 0; a < 8; a++) for (const rr of [0, 0.12, 0.25]) { const x = c.pos[0] + rr * Math.cos(a * 0.785), z = c.pos[2] + rr * Math.sin(a * 0.785); tc = Math.min(tc, c.pos[1] - Math.max(S.heightAt(x, z, t), -0.026) - (rr > 0 ? 0 : 0)); }
+  if (r < 6.7 && t > EV.HIT) for (let a = 0; a < 8; a++) for (const rr of [0, 0.12, 0.25]) { const x = c.pos[0] + rr * Math.cos(a * 0.785), z = c.pos[2] + rr * Math.sin(a * 0.785); tc = Math.min(tc, c.pos[1] - Math.max(S.heightAt(x, z, t), -0.026) - (rr > 0 ? 0 : 0)); }
   const d = Math.min(cl.d, tc); if (d < worst.d) worst = { d, t, name: tc < cl.d ? 'terrain' : cl.name };
   maxAcc = Math.max(maxAcc, acc); maxJerk = Math.max(maxJerk, jerk); maxYaw = Math.max(maxYaw, yaw);
   rows.push({ t, speed, acc, yaw, cl: cl.d, name: cl.name, tc, pos: c.pos, fov: c.fov, focus: c.focus, lookElev: Math.asin(dir[1]) * 57.2958 });

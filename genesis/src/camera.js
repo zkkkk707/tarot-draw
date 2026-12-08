@@ -56,9 +56,37 @@ const FOCUS = smoothed(cubicSpline([
   { t: -0.6, v: [0, 0, 0] }, { t: EV.OPEN, v: [0, 0, 0] }, { t: 5.82, v: [0, 2.4, 0] }, { t: 7.2, v: [-0.2, 3.9, -1.6] }, { t: 8.0, v: [0, 0, 0.5] },
   { t: 9.1, v: [-1.6, 0.2, 2.0] }, { t: 9.62, v: [-1.0, 1.3, -1.9] }, { t: 10.4, v: [-0.9, 1.4, -2.0] }, { t: 11.2, v: [-0.3, 0.8, -0.6] }, { t: 12.0, v: [0, 0.5, 0] }, { t: 14.4, v: [0, 0.5, 0] }]), 0.18, 9);
 
-export function cameraAt(t) {
+// Speed ramp around the rhythm break. Only the camera is re-timed (the world keeps the film's clock): it runs ahead
+// through the apex and the dive at RAMP.fast x, brakes hard so that at EV.HIT it hangs low over the western shore in
+// slow motion while the mountains erupt in front of it, then eases back onto the film's timeline at RAMP.t1.
+const RAMP = { t0: 5.4, up: 0.5, brake: 0.3, slow: 0.3, release: 9.3, t1: 10.0 };
+const sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+function speedAt(t, F) {
+  if (t <= RAMP.t0 || t >= RAMP.t1) return 1;
+  if (t < RAMP.t0 + RAMP.up) return 1 + (F - 1) * sm((t - RAMP.t0) / RAMP.up);
+  if (t < EV.HIT - RAMP.brake) return F;
+  if (t < EV.HIT) return F + (RAMP.slow - F) * sm((t - (EV.HIT - RAMP.brake)) / RAMP.brake);
+  if (t < RAMP.release) return RAMP.slow;
+  return RAMP.slow + (1 - RAMP.slow) * sm((t - RAMP.release) / (RAMP.t1 - RAMP.release));
+}
+const CLK = (() => {
+  const dt = 1 / 2400, n = Math.round((RAMP.t1 - RAMP.t0) / dt); const integ = (F) => { let s = 0; for (let i = 0; i < n; i++) s += speedAt(RAMP.t0 + (i + 0.5) * dt, F) * dt; return s; };
+  const i1 = integ(1), i2 = integ(2), F = 1 + (RAMP.t1 - RAMP.t0 - i1) / (i2 - i1);        // the integral is linear in F
+  const tab = new Float64Array(n + 1); tab[0] = RAMP.t0; for (let i = 0; i < n; i++) tab[i + 1] = tab[i] + speedAt(RAMP.t0 + (i + 0.5) * dt, F) * dt;
+  return { dt, n, tab, F };
+})();
+export const rampSpeed = (t) => speedAt(t, CLK.F);
+export function camClock(t) {
+  if (t <= RAMP.t0 || t >= RAMP.t1) return t;
+  const x = (t - RAMP.t0) / CLK.dt, i = Math.min(CLK.n - 1, Math.floor(x)); return CLK.tab[i] + (CLK.tab[i + 1] - CLK.tab[i]) * (x - i);
+}
+// while the mountains erupt the lens holds focus on the massif
+const HERO = [-1.3, 1.2, -1.7];
+const heroW = (t) => sm((t - (EV.HIT - 0.35)) / 0.3) * (1 - sm((t - 9.2) / 0.7));
+export function cameraAt(time) {
+  const t = camClock(time);
   const pos = posF(t), tgt = tgtF(t), [fov, roll, aperture] = fovF(t);
-  const focus = v3.len(v3.sub(FOCUS(t), pos));
+  const focus = v3.len(v3.sub(v3.lerp(FOCUS(t), HERO, heroW(time)), pos));
   return { pos, tgt, fov, roll: roll * DEG, aperture, focus };
 }
 export const cameraKeys = { POS, TGT };

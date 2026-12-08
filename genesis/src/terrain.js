@@ -1,6 +1,6 @@
 // Procedural "blue-green landscape" (青绿山水) height field and baked maps for the world disc.
 // Pure JS (typed arrays) so the browser and the node checking tools share the exact same terrain.
-import { makeNoise, mulberry32, clamp, sat, lerp, smooth, smoother, sstep } from './core.js';
+import { makeNoise, mulberry32, clamp, sat, lerp, smooth, smoother, sstep, growG } from './core.js';
 import { DISC_R, PLATE_R, GROW_T0, GROW_DUR } from './rig.js';
 
 export const EXTENT = 6.72;            // maps cover [-EXTENT, EXTENT]^2
@@ -133,7 +133,7 @@ export function sampler(T) {
     return lerp(lerp(A[o], A[o + 1], u), lerp(A[o + N], A[o + N + 1], u), v);
   };
   const height = (x, z) => bil(T.H, x, z);
-  const growthAt = (x, z, t) => smoother((t - bil(T.start, x, z)) / bil(T.dur, x, z));
+  const growthAt = (x, z, t) => growG(t, bil(T.start, x, z), bil(T.dur, x, z));
   const heightAt = (x, z, t) => height(x, z) * growthAt(x, z, t);
   const slope = (x, z) => { const e = step; return Math.hypot(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)) / (2 * e); };
   return { height, growthAt, heightAt, slope, water: (x, z) => bil(T.water, x, z) };
