@@ -27,6 +27,15 @@
 | 11.53 s | 第三小节 | 螺旋升起（第四幕） |
 | 13.43 s | 最后一记底鼓 | 镜头落定在最终构图 |
 
+## 成片
+
+| 文件 | 规格 |
+| --- | --- |
+| `output/genesis_4k60.mp4` | 3840×2160，60 fps，823 帧，H.264 High（两遍编码 54 Mb/s），原始 AAC 音轨 |
+| `output/genesis_1080p60.mp4` | 由同一批 4K 帧 Lanczos 缩小，CRF 16，方便手机 / 普通播放器预览 |
+
+`python3 tools/qc.py <成片.mp4> <参考视频.mov>` 会给出客观检查：音频包与参考是否逐字节一致、冻结帧 / 黑帧、亮度跳变、单帧运动尖峰，以及各音乐事件前后的画面运动能量。
+
 ## 复现
 
 ```bash
@@ -35,8 +44,16 @@ npm install
 node tools/bake_terrain.mjs                      # 烘焙地形图到 assets/
 node tools/check_path.mjs 30                     # 运镜净空 / 加速度检查
 tools/sheet.sh look 1,5,7.72,10.3,13.6 960 540 3 # 抽帧联系表
-node tools/render.mjs --w 3840 --h 2160 --out out/4k --workers 4   # 分段渲染，可断点续渲
-tools/assemble.sh out/4k <参考视频.mov> output/genesis_4k60.mp4     # 合成 + 原始音轨流拷贝
+node tools/render.mjs --w 3840 --h 2160 --out out/4k --workers 4 --recycle 6   # 分段渲染，可断点续渲
+BITRATE=54M tools/assemble.sh out/4k <参考视频.mov> output/genesis_4k60.mp4     # 合成 + 原始音轨流拷贝
+tools/assemble.sh out/4k <参考视频.mov> output/genesis_1080p60.mp4 16 60 "scale=1920:1080:flags=lanczos"
+python3 tools/qc.py output/genesis_4k60.mp4 <参考视频.mov>
 ```
 
-需要 Node 22、ffmpeg，以及 Playwright 自带的 Chromium（`tools/*.mjs` 顶部的 import 路径按环境调整）。
+需要 Node 22、ffmpeg，以及 Playwright 自带的 Chromium（`tools/*.mjs` 顶部的 import 路径按环境调整）。4 核 CPU、无 GPU 的机器上，4K 全片渲染约 70–90 分钟。
+
+## 已知取舍
+
+- 这是软件光栅 + 屏幕空间后期，不是路径追踪：反射来自环境贴图和水面的平面反射，没有物体之间的多次反弹。
+- 松树是低面数程序化模型，靠景深和雾气融入画面，贴脸特写会露怯。
+- 环盘甩动最快的几帧用 4 个子帧叠加运动模糊，逐帧放大到 1:1 能看到轻微的分层。
