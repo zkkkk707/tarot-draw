@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# 逐帧渲染结果（16-bit PNG，约 1 GB）可由 render.py 重新生成
+output/frames/
+*.blend1
