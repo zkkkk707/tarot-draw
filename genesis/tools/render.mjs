@@ -4,7 +4,7 @@
 import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs'; import { WebSocketServer } from 'ws'; import { spawn } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
 import { startServer } from './server.mjs'; import { FRAMES, FPS } from '../src/core.js';
 const A = {}; for (let i = 2; i < process.argv.length; i += 2) A[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
-const W = +A.w || 1280, H = +A.h || 720, OUT = path.resolve(A.out || 'out/preview'), NW = +A.workers || 3, CH = +A.chunk || 12, FROM = +A.from || 0, TO = Math.min(+A.to || FRAMES, FRAMES), STEP = +A.step || 1, MSAA = A.msaa ?? '4', CRF = A.crf || '8', EXTRA = A.extra || '';
+const W = +A.w || 1280, H = +A.h || 720, OUT = path.resolve(A.out || 'out/preview'), NW = +A.workers || 3, CH = +A.chunk || 12, FROM = +A.from || 0, TO = Math.min(+A.to || FRAMES, FRAMES), STEP = +A.step || 1, MSAA = A.msaa ?? '4', CRF = A.crf || '8', EXTRA = A.extra || '', RECYCLE = +A.recycle || 5;
 fs.mkdirSync(OUT, { recursive: true });
 const port = 8300 + Math.floor(Math.random() * 300); const srv = await startServer(port, async () => {});
 const wss = new WebSocketServer({ server: srv, maxPayload: W * H * 4 + 1024 }); const waiting = new Map();
@@ -27,17 +27,18 @@ function encoder(name) {
   return { write: (buf) => new Promise((res, rej) => ff.stdin.write(buf, (e) => e ? rej(e) : res())), finish: async () => { ff.stdin.end(); await closed; fs.renameSync(tmp, name); }, abort: () => { try { ff.kill('SIGKILL'); } catch (e) {} try { fs.unlinkSync(tmp); } catch (e) {} } };
 }
 async function worker(id) {
-  let B = null, fails = 0;
+  let B = null, fails = 0, served = 0;
   while (chunks.length) {
     const c = chunks.shift(); let enc = null;
+    if (B && served >= RECYCLE) { try { await B.browser.close(); } catch (e) {} B = null; served = 0; }   // bound any slow memory growth
     try {
       if (!B) B = await launch(id);
       enc = encoder(c.name);
       for (let f = c.a; f < c.b; f += STEP) {
-        const got = new Promise((res, rej) => { waiting.set(id, res); setTimeout(() => rej(new Error('frame timeout ' + f)), 600000); });
-        const [, data] = await Promise.all([B.page.evaluate((f) => window.sendFrame(f), f), got]); await enc.write(data); done++;
+        let timer; const got = new Promise((res, rej) => { waiting.set(id, (d) => { clearTimeout(timer); res(d); }); timer = setTimeout(() => rej(new Error('frame timeout ' + f)), 600000); });
+        let [, data] = await Promise.all([B.page.evaluate((f) => window.sendFrame(f), f), got]); await enc.write(data); data = null; done++;
       }
-      await enc.finish(); fails = 0;
+      await enc.finish(); fails = 0; served++;
       const el = (Date.now() - t0) / 1000, rate = done / el; log(`w${id} seg ${c.a}-${c.b}  ${done}/${total}  ${(el / done).toFixed(2)} s/frame overall, eta ${((total - done) / rate / 60).toFixed(1)} min`);
     } catch (e) {
       log(`w${id} FAILED chunk ${c.a}: ${String(e.message || e).slice(0, 300)}`); if (enc) enc.abort(); waiting.delete(id); chunks.push(c);
