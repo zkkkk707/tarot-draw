@@ -31,10 +31,12 @@
 
 | 文件 | 规格 |
 | --- | --- |
-| `output/genesis_4k60.mp4` | 3840×2160，60 fps，823 帧，H.264 High（两遍编码 54 Mb/s），原始 AAC 音轨 |
+| `output/genesis_4k60.mp4` | 3840×2160，60 fps，823 帧，H.264 High（约 50 Mb/s），原始 AAC 音轨 |
 | `output/genesis_1080p60.mp4` | 由同一批 4K 帧 Lanczos 缩小，CRF 16，方便手机 / 普通播放器预览 |
 
 `python3 tools/qc.py <成片.mp4> <参考视频.mov>` 会给出客观检查：音频包与参考是否逐字节一致、冻结帧 / 黑帧、亮度跳变、单帧运动尖峰，以及各音乐事件前后的画面运动能量。
+
+成片在 6.30–7.72 s 之间做了一次后期变速（`tools/ramp.py`）：画面先渐慢到 0.4 倍速，在 7.18 s 的音乐转折处瞬间跳到约 2.7 倍速，7.72 s 底鼓进入时回到原时间线。变速段的中间帧由相邻渲染帧混合得到，音轨不变。
 
 ## 复现
 
@@ -45,8 +47,8 @@ node tools/bake_terrain.mjs                      # 烘焙地形图到 assets/
 node tools/check_path.mjs 30                     # 运镜净空 / 加速度检查
 tools/sheet.sh look 1,5,7.72,10.3,13.6 960 540 3 # 抽帧联系表
 node tools/render.mjs --w 3840 --h 2160 --out out/4k --workers 4 --recycle 6   # 分段渲染，可断点续渲
-BITRATE=54M tools/assemble.sh out/4k <参考视频.mov> output/genesis_4k60.mp4     # 合成 + 原始音轨流拷贝
-tools/assemble.sh out/4k <参考视频.mov> output/genesis_1080p60.mp4 16 60 "scale=1920:1080:flags=lanczos"
+python3 tools/ramp.py out/4k <参考视频.mov> output/genesis_4k60.mp4 output/genesis_1080p60.mp4   # 变速卡点 + 合成 + 原始音轨流拷贝
+BITRATE=54M tools/assemble.sh out/4k <参考视频.mov> out/plain_4k60.mp4          # 不变速的原始时间线版本
 python3 tools/qc.py output/genesis_4k60.mp4 <参考视频.mov>
 ```
 
