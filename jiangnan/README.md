@@ -7,7 +7,7 @@
 
 | | |
 |---|---|
-| 成片 | `output/jiangnan_shier_jing_720p24.mp4`（原生）、`output/jiangnan_shier_jing_1080p24.mp4`（Lanczos 放大） |
+| 成片 | `output/jiangnan_shier_jing_720p24.mp4`（原生，48 MB）、`output/jiangnan_shier_jing_1080p24.mp4`（Lanczos 放大，39 MB） |
 | 时长 | 27.13 s，与所给 BGM 等长，音轨为原始 AAC 直接封装（未重编码） |
 | 渲染 | Cycles（CPU），1280×720，24 fps，651 帧，12 spp + OIDN 降噪，运动模糊（快门 0.5），景深，AgX |
 | 工程 | `output/jiangnan.blend`（可编辑：全部物体、材质节点、逐帧关键帧）；`timeline.json`（音乐事件表与动画时间轴） |
