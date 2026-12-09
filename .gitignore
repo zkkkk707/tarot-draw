@@ -1,0 +1,4 @@
+node_modules/
+zju-film/out/
+zju-film/frames/
+*.log

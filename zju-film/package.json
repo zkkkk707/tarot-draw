@@ -1,0 +1,24 @@
+{
+  "name": "zju-film",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/liu-jian-mao-cao": "^5.3.1",
+    "@fontsource/long-cang": "^5.3.1",
+    "@fontsource/ma-shan-zheng": "^5.3.2",
+    "@fontsource/noto-sans-sc": "^5.3.2",
+    "@fontsource/noto-serif-sc": "^5.3.2",
+    "@fontsource/zcool-xiaowei": "^5.3.1",
+    "@fontsource/zhi-mang-xing": "^5.3.1",
+    "three": "^0.187.0"
+  }
+}
